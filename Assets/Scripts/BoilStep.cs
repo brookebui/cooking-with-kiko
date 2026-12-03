@@ -12,7 +12,8 @@ public sealed class BoilStep : MonoBehaviour
     private const float TotalSeconds = 300f;
     private const float PastaSeconds = TotalSeconds / 2f;
     private const float PourDuration = 0.65f;
-    private const float DemoTimeScale = 15f;
+    private const float HeatingTimeScale = 30f;
+    private const float PastaCookingTimeScale = 15f;
     private const float BurnerPlacementRadius = 0.13f;
     private const int BubbleCount = 12;
 
@@ -112,7 +113,7 @@ public sealed class BoilStep : MonoBehaviour
         switch (phase)
         {
             case Phase.HeatingWater when heatOn:
-                secondsLeft = Mathf.MoveTowards(secondsLeft, PastaSeconds, Time.deltaTime * DemoTimeScale);
+                secondsLeft = Mathf.MoveTowards(secondsLeft, PastaSeconds, Time.deltaTime * HeatingTimeScale);
                 if (secondsLeft == PastaSeconds)
                 {
                     phase = Phase.AddPasta;
@@ -144,7 +145,7 @@ public sealed class BoilStep : MonoBehaviour
                 AnimatePour();
                 break;
             case Phase.CookingPasta when heatOn:
-                secondsLeft = Mathf.MoveTowards(secondsLeft, 0f, Time.deltaTime * DemoTimeScale);
+                secondsLeft = Mathf.MoveTowards(secondsLeft, 0f, Time.deltaTime * PastaCookingTimeScale);
                 if (secondsLeft <= 0f)
                 {
                     phase = Phase.Done;
