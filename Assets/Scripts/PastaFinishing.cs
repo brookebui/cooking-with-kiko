@@ -6,7 +6,7 @@ public sealed class PastaFinishing
 {
     private enum Stage
     {
-        WaitingForZest, Juice, WaitingForPasta, SaveWater, Drain, Dress, ShowToss, Toss, TossFeedback, Finish, Served
+        WaitingForZest, Juice, WaitingForPasta, SaveWater, Scoop, CarryToSink, Drain, Dress, ShowToss, Toss, TossFeedback, Finish, Served
     }
 
     private const float HopDuration = 0.60f;
@@ -18,7 +18,7 @@ public sealed class PastaFinishing
     private readonly Transform pot;
     private readonly Transform water;
     private readonly Transform noodles;
-    private readonly Transform faucet;
+    private readonly PotFilling filling;
     private readonly Transform cup;
     private readonly Transform oil;
     private readonly Transform parmesan;
@@ -46,6 +46,7 @@ public sealed class PastaFinishing
     private readonly GameObject station;
     private readonly LineRenderer stream;
     private readonly LineRenderer cupHalo;
+    private readonly LineRenderer colanderHalo;
     private readonly LineRenderer bowlHalo;
     private readonly Material liquidMaterial;
     private readonly List<Object> resources = new List<Object>();
@@ -57,6 +58,9 @@ public sealed class PastaFinishing
     private readonly Vector3 bowlRest;
     private readonly Quaternion potRotation;
     private Vector3 potStart;
+    private Vector3 pourStart;
+    private Quaternion pourRotation;
+    private bool potWasHeld;
     private bool gripWasHeld;
     private bool reachingWithTongs;
     private bool tossing;
@@ -64,10 +68,10 @@ public sealed class PastaFinishing
     private float time;
     private Stage stage;
 
-    public bool ReservesGrip => stage >= Stage.Juice && stage < Stage.Served;
-    public bool HasReservedWater => stage >= Stage.Drain;
+    public bool ReservesGrip => stage >= Stage.Juice && stage < Stage.Served && stage != Stage.CarryToSink;
+    public bool HasReservedWater => stage >= Stage.CarryToSink;
 
-    public PastaFinishing(RecipeCard recipe, Transform lemon, Transform grater, Transform pot, Transform water, Transform noodles, Transform faucet)
+    public PastaFinishing(RecipeCard recipe, Transform lemon, Transform grater, Transform pot, Transform water, Transform noodles, PotFilling filling)
     {
         this.recipe = recipe;
         this.lemon = lemon;
@@ -77,7 +81,8 @@ public sealed class PastaFinishing
         this.pot = pot;
         this.water = water;
         this.noodles = noodles;
-        this.faucet = faucet;
+        this.filling = filling;
+        Transform faucet = filling.FaucetOutlet;
         cup = lemon.parent.Find("Measuring Cup");
         oil = lemon.parent.Find("Olive Oil Bottle");
         parmesan = lemon.parent.Find("Parmesan");
@@ -170,6 +175,7 @@ public sealed class PastaFinishing
         groundPepper = Topping("Black pepper", Surface(new Color32(64, 47, 48, 255)), 21, 0.003f);
         stream = Line("Pouring stream", liquidMaterial, 0.008f);
         cupHalo = Ring("Measuring cup highlight", cupRest, 0.058f, hint);
+        colanderHalo = Ring("Colander highlight", colanderRest + Vector3.up * 0.045f, 0.116f, hint);
         bowlHalo = Ring("Pasta bowl highlight", bowlRest, 0.133f, hint);
     }
 
@@ -179,14 +185,16 @@ public sealed class PastaFinishing
         tongs.gameObject.SetActive(true);
     }
 
-    public void Update(bool zested, bool pastaReady, bool gripHeld)
+    public void Update(bool zested, bool pastaReady)
     {
+        bool gripHeld = filling.IsGripHeld;
         bool pressed = gripHeld && !gripWasHeld;
         bool released = !gripHeld && gripWasHeld;
         gripWasHeld = gripHeld;
         time += Time.unscaledDeltaTime;
         stream.enabled = false;
         cupHalo.enabled = stage == Stage.SaveWater;
+        colanderHalo.enabled = stage == Stage.CarryToSink;
         bowlHalo.enabled = stage == Stage.Toss && !tossing;
         switch (stage)
         {
@@ -209,8 +217,14 @@ public sealed class PastaFinishing
                 if (pressed)
                 {
                     potStart = pot.position;
-                    Enter(Stage.Drain);
+                    Enter(Stage.Scoop);
                 }
+                break;
+            case Stage.Scoop:
+                ScoopPastaWater();
+                break;
+            case Stage.CarryToSink:
+                CarryPotToSink();
                 break;
             case Stage.Drain:
                 DrainPasta();
@@ -280,52 +294,92 @@ public sealed class PastaFinishing
             half.localScale = Vector3.one;
     }
 
-    private void DrainPasta()
+    private void ScoopPastaWater()
     {
-        if (time < 0.95f)
-            Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.");
-        else
-        {
-            float hop = Mathf.Clamp01((time - 0.95f) / HopDuration) -
-                        Mathf.Clamp01((time - 5.4f) / HopDuration);
-            float lean = Ease(time, 2.58f, 0.38f) - Ease(time, 3.35f, 0.4f);
-            TechniqueTip(colanderRest, "Drain the spaghetti",
-                "Set the colander in the sink. Pour slowly and keep your face back from the steam.", hop,
-                lean * 0.48f, -13f * lean);
-        }
+        Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.");
         Vector3 scoop = potStart + new Vector3(0f, 0.11f, -0.035f);
         float dip = Ease(time, 0f, 0.85f) - Ease(time, 1.05f, 0.72f);
         cup.position = Arc(cupRest, scoop, dip, 0.18f);
         cup.rotation = Quaternion.Euler(0f, 0f, -30f * dip);
         if (time >= 0.92f)
             reservedWater.gameObject.SetActive(true);
-        Vector3 sink = colanderRest + new Vector3(0f, 0.22f, -0.10f);
-        if (time >= 1.78f)
+        if (time < 1.78f)
+            return;
+
+        colander.gameObject.SetActive(true);
+        filling.SetPotGrabLocked(false);
+        Enter(Stage.CarryToSink);
+    }
+
+    private void CarryPotToSink()
+    {
+        bool held = filling.IsHeld;
+        Vector3 offset = pot.position - colanderRest;
+        bool overColander = new Vector2(offset.x, offset.z).sqrMagnitude <= 0.17f * 0.17f &&
+                            offset.y >= -0.045f && offset.y <= 0.55f;
+
+        if (!held && potWasHeld)
         {
-            colander.gameObject.SetActive(true);
-            float move = Ease(time, 1.78f, 0.8f);
-            float tip = Ease(time, 2.58f, 0.38f) - Ease(time, 3.35f, 0.4f);
-            float returnPot = Ease(time, 3.75f, 0.65f);
-            pot.position = Arc(potStart, sink, move - returnPot, 0.13f);
-            pot.rotation = potRotation * Quaternion.Euler(56f * tip, 0f, 0f);
-            if (time >= 2.85f && time < 3.35f)
-                Pour(pot.position + new Vector3(0f, 0.065f, 0.12f), colanderRest + Vector3.up * 0.025f,
-                    new Color32(195, 181, 141, 255));
-            if (time >= 2.98f && noodles.parent == pot)
+            potWasHeld = false;
+            filling.SetPotGrabLocked(true);
+            if (overColander)
             {
-                water.gameObject.SetActive(false);
-                PutPastaInto(colander);
+                pourStart = pot.position;
+                pourRotation = pot.rotation;
+                Enter(Stage.Drain);
+                return;
             }
+
+            pot.SetPositionAndRotation(potStart, potRotation);
+            filling.SetPotGrabLocked(false);
         }
-        if (time >= 4.4f)
+
+        if (held && !potWasHeld)
+            time = 0f;
+        potWasHeld = held;
+        if (!held)
         {
-            float transfer = Ease(time, 4.4f, 0.72f) - Ease(time, 5.32f, 0.7f);
+            Tip(pot, "Drain the spaghetti", "Take the pot by its handles and carry it to the colander in the sink.");
+            return;
+        }
+
+        TechniqueTip(colanderRest, "Drain the spaghetti", overColander
+            ? "Set the pot down by the colander."
+            : "Bring the pot over the colander. Keep your face back from the steam.",
+            Mathf.Clamp01(time / HopDuration));
+    }
+
+    private void DrainPasta()
+    {
+        float lean = Ease(time, 0.64f, 0.44f) - Ease(time, 1.70f, 0.38f);
+        float hop = 1f - Mathf.Clamp01((time - 3.71f) / HopDuration);
+        TechniqueTip(colanderRest, "Drain the spaghetti",
+            "Pour slowly into the colander and keep your face back from the steam.", hop,
+            lean * 0.48f, -13f * lean);
+
+        Vector3 sink = colanderRest + new Vector3(0f, 0.22f, -0.10f);
+        float align = Ease(time, 0f, 0.64f);
+        float returnPot = Ease(time, 2.08f, 0.58f);
+        pot.position = Arc(Vector3.Lerp(pourStart, sink, align), potStart, returnPot, 0.13f);
+        pot.rotation = Quaternion.Slerp(pourRotation, potRotation, align) * Quaternion.Euler(56f * lean, 0f, 0f);
+        if (time >= 0.97f && time < 1.70f)
+            Pour(pot.position + new Vector3(0f, 0.065f, 0.12f), colanderRest + Vector3.up * 0.025f,
+                new Color32(195, 181, 141, 255));
+        if (time >= 1.16f && noodles.parent == pot)
+        {
+            water.gameObject.SetActive(false);
+            PutPastaInto(colander);
+        }
+
+        if (time >= 2.68f)
+        {
+            float transfer = Ease(time, 2.68f, 0.72f) - Ease(time, 3.60f, 0.70f);
             colander.position = Arc(colanderRest, bowlRest + Vector3.up * 0.145f, transfer, 0.12f);
-            colander.rotation = Quaternion.Euler(92f * (Ease(time, 4.97f, 0.26f) - Ease(time, 5.31f, 0.25f)), 0f, 0f);
-            if (time >= 5.20f && noodles.parent == colander)
+            colander.rotation = Quaternion.Euler(92f * (Ease(time, 3.25f, 0.26f) - Ease(time, 3.59f, 0.25f)), 0f, 0f);
+            if (time >= 3.48f && noodles.parent == colander)
                 PutPastaInto(bowl);
         }
-        if (time < 6.04f)
+        if (time < 4.31f)
             return;
 
         pot.SetPositionAndRotation(potStart, potRotation);

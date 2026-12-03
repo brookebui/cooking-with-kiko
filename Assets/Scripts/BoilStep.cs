@@ -74,7 +74,7 @@ public sealed class BoilStep : MonoBehaviour
         boxRestRotation = pastaBox.localRotation;
         ConfigurePastaGrab();
         CreatePastaVisuals();
-        finishing = new PastaFinishing(recipe, lemon, grater, pot, waterSurface, noodles.transform, filling.FaucetOutlet);
+        finishing = new PastaFinishing(recipe, lemon, grater, pot, waterSurface, noodles.transform, filling);
         knobOff = heatKnob.localRotation;
         knobRenderer = heatKnob.GetComponent<Renderer>();
         burnerRenderer = burner.GetComponent<Renderer>();
@@ -149,7 +149,7 @@ public sealed class BoilStep : MonoBehaviour
                 break;
         }
 
-        finishing.Update(ingredients.IsLemonZested, phase == Phase.Done, filling.IsGripHeld);
+        finishing.Update(ingredients.IsLemonZested, phase == Phase.Done);
         float warmup = 1f - (secondsLeft - PastaSeconds) / PastaSeconds;
         bool showBubbles = heatOn && warmup >= 0.12f;
         if (bubbles.activeSelf != showBubbles)
