@@ -191,7 +191,7 @@ public sealed class PastaFinishing
         gripWasHeld = gripHeld;
         time += Time.unscaledDeltaTime;
         stream.enabled = false;
-        cupHalo.enabled = stage == Stage.SaveWater;
+        cupHalo.enabled = stage == Stage.SaveWater && !pressed;
         colanderHalo.enabled = false;
         switch (stage)
         {
@@ -254,33 +254,41 @@ public sealed class PastaFinishing
     {
         Tip(juiceBowl, "Juice the lemon", "Cut the lemon in half. Squeeze both halves into a bowl and pick out any seeds.",
             Mathf.Clamp01(time / 0.55f));
+        const float locateKnife = 0.65f;
+        if (time < locateKnife)
+        {
+            recipe.HighlightTool(knife);
+            return;
+        }
+
+        float juicing = time - locateKnife;
         Vector3 knifeRest = new Vector3(-0.39f, 0.913f, 0.29f);
         Vector3 cut = lemonRest + new Vector3(0f, 0.033f, 0.022f);
-        knife.position = time < 0.75f ? Arc(knifeRest, cut, Ease(time, 0f, 0.75f), 0.09f)
-            : Arc(cut, knifeRest, Ease(time, 0.9f, 0.65f), 0.07f);
-        if (time >= 0.8f)
+        knife.position = juicing < 0.75f ? Arc(knifeRest, cut, Ease(juicing, 0f, 0.75f), 0.09f)
+            : Arc(cut, knifeRest, Ease(juicing, 0.9f, 0.65f), 0.07f);
+        if (juicing >= 0.8f)
         {
             lemon.gameObject.SetActive(false);
             leftHalf.gameObject.SetActive(true);
             rightHalf.gameObject.SetActive(true);
-            Squeeze(leftHalf, -1f, 1.35f);
-            Squeeze(rightHalf, 1f, 2.8f);
+            Squeeze(leftHalf, -1f, 1.35f, juicing);
+            Squeeze(rightHalf, 1f, 2.8f, juicing);
         }
-        if (time >= 4.35f)
+        if (juicing >= 4.35f)
         {
             HideTip();
             Enter(Stage.WaitingForPasta);
         }
     }
 
-    private void Squeeze(Transform half, float side, float start)
+    private void Squeeze(Transform half, float side, float start, float juicing)
     {
         Vector3 rest = lemonRest + Vector3.right * (side * 0.038f);
         Vector3 overBowl = juiceBowl.position + Vector3.up * 0.124f;
-        float raise = Ease(time, start, 0.44f) - Ease(time, start + 0.96f, 0.42f);
+        float raise = Ease(juicing, start, 0.44f) - Ease(juicing, start + 0.96f, 0.42f);
         half.position = Arc(rest, overBowl, raise, 0.04f);
         half.rotation = Quaternion.Euler(180f * raise, side * 18f, 0f);
-        float squeeze = time - start;
+        float squeeze = juicing - start;
         if (squeeze >= 0.44f && squeeze <= 0.96f)
         {
             half.localScale = new Vector3(1f, 0.83f + 0.17f * Mathf.Abs(Mathf.Cos(squeeze * 13f)), 1f);
@@ -396,17 +404,27 @@ public sealed class PastaFinishing
     private void DressPasta()
     {
         Tip(bowl, "Dress the spaghetti", "Add 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water.");
-        DressPour(oil, oilRest, 0f, new Color32(235, 189, 56, 255));
+        const float oilStarts = 0.65f;
+        const float juiceStarts = 2.77f;
+        const float waterStarts = 4.89f;
+        if (time < oilStarts)
+            recipe.HighlightTool(oil);
+        else if (time >= oilStarts + 1.5f && time < juiceStarts)
+            recipe.HighlightTool(juiceBowl);
+        else if (time >= juiceStarts + 1.5f && time < waterStarts)
+            recipe.HighlightTool(cup);
+
+        DressPour(oil, oilRest, oilStarts, new Color32(235, 189, 56, 255));
         Vector3 juiceRest = new Vector3(-0.28f, 0.905f, 0.37f);
-        DressPour(juiceBowl, juiceRest, 1.48f, new Color32(255, 205, 84, 255));
-        DressPour(cup, cupRest, 2.96f, new Color32(210, 191, 143, 255));
-        if (time >= 1.6f)
+        DressPour(juiceBowl, juiceRest, juiceStarts, new Color32(255, 205, 84, 255));
+        DressPour(cup, cupRest, waterStarts, new Color32(210, 191, 143, 255));
+        if (time >= juiceStarts)
             zest.gameObject.SetActive(true);
-        if (time >= 2.3f)
+        if (time >= juiceStarts + 0.81f)
             juice.gameObject.SetActive(false);
-        if (time >= 3.77f)
+        if (time >= waterStarts + 0.81f)
             reservedWater.gameObject.SetActive(false);
-        if (time >= 4.47f)
+        if (time >= waterStarts + 1.51f)
             Enter(Stage.ShowToss);
     }
 
@@ -520,7 +538,7 @@ public sealed class PastaFinishing
     {
         if (time < 0.42f)
             recipe.HighlightTool(grater);
-        else if (time >= 3.17f && time < 3.36f)
+        else if (time >= 2.89f && time < 3.56f)
             recipe.HighlightTool(pepper);
         const float strokeStart = 0.9f;
         const float strokeTime = 0.95f;
@@ -541,7 +559,7 @@ public sealed class PastaFinishing
         Vector3 cheeseContact = grater.TransformPoint(0f, 0.033f + resetLift, Mathf.Lerp(0.049f, -0.03f, stroke));
         parmesan.position = Arc(parmesanRest, cheeseContact, cheese, 0.05f);
 
-        float grind = Ease(time, 3.36f, 0.48f) - Ease(time, 4.32f, 0.54f);
+        float grind = Ease(time, 3.56f, 0.48f) - Ease(time, 4.32f, 0.54f);
         pepper.SetPositionAndRotation(Arc(pepperRest, bowlRest + new Vector3(0.03f, 0.19f, 0f), grind, 0.05f),
             Quaternion.Euler(0f, 45f * Mathf.Sin(time * 18f) * grind, 0f));
         if (time >= 1.26f)

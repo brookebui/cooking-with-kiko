@@ -159,7 +159,7 @@ public sealed class BoilStep : MonoBehaviour
             AnimateBubbles(Mathf.Lerp(0.35f, 1f, warmup));
 
         pastaOutline.enabled = phase == Phase.AddPasta && potOnBurner && !pastaHeld;
-        burnerOutline.enabled = filling.IsFull && recipe.IsCookingSection && !potNearBurner && phase != Phase.Done;
+        burnerOutline.enabled = filling.IsFull && !potNearBurner && phase == Phase.HeatingWater;
         string status = GetTimerStatus(potOnBurner, pastaHeld);
         recipe.ShowBoilTimer(filling.IsFull && !finishing.HasReservedWater, status, Mathf.CeilToInt(secondsLeft));
     }

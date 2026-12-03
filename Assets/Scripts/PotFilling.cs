@@ -131,7 +131,7 @@ public sealed class PotFilling : MonoBehaviour
         }
 
         stream.enabled = filling && waterMl < CapacityMl;
-        bool guide = recipe.IsFillStep && waterMl < CapacityMl;
+        bool guide = !IsFull;
         potOutline.enabled = guide && !held;
         sinkOutline.enabled = guide && held && !filling;
         recipe.ShowWaterMeter(!IsFull, filling,

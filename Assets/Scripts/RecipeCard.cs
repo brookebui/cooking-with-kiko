@@ -2,6 +2,9 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
+#if UNITY_EDITOR
+using UnityEngine.XR.OpenXR;
+#endif
 
 [DefaultExecutionOrder(100)]
 public sealed class RecipeCard : MonoBehaviour
@@ -63,6 +66,9 @@ public sealed class RecipeCard : MonoBehaviour
     private Camera view;
     private OVRCameraRig rig;
     private OVROverlayCanvas xrOverlay;
+    private int overlaySourceLayer = -1;
+    private Camera[] sceneCameras;
+    private bool[] sceneCameraSourceVisibility;
     private OVROverlayCanvas waterOverlay;
     private OVROverlayCanvas boilOverlay;
     private Canvas prepTip;
@@ -180,6 +186,7 @@ public sealed class RecipeCard : MonoBehaviour
             boilTimerCanvas.gameObject.SetActive(false);
         if (prepTip != null)
             prepTip.gameObject.SetActive(false);
+        RestoreSceneCameraVisibility();
     }
 
     private void LateUpdate()
@@ -199,8 +206,14 @@ public sealed class RecipeCard : MonoBehaviour
             Vector3 rightMargin = view.transform.InverseTransformPoint(
                 view.ViewportToWorldPoint(new Vector3(0.96f, 0.5f, viewOffset.z)));
             float scale = Mathf.Min(CardScale, rightMargin.x * 2f / panel.rect.width);
+            float cardHeight = Mathf.Min(viewOffset.y, topMargin.y - panel.rect.height * scale * 0.5f);
+#if UNITY_EDITOR
+            // The simulator's single-eye mirror leaves more headroom than the Unity camera projection.
+            if (OpenXRRuntime.name == "Meta XR Simulator")
+                cardHeight += 0.085f;
+#endif
             panel.localPosition = new Vector3(rightMargin.x - panel.rect.width * scale * 0.5f,
-                Mathf.Min(viewOffset.y, topMargin.y - panel.rect.height * scale * 0.5f), viewOffset.z);
+                cardHeight, viewOffset.z);
             panel.localRotation = Quaternion.identity;
             panel.localScale = Vector3.one * scale;
             canvas.worldCamera = view;
@@ -210,13 +223,11 @@ public sealed class RecipeCard : MonoBehaviour
         if (!canvas.gameObject.activeSelf)
             canvas.gameObject.SetActive(true);
 
-        if (xrOverlay == null && OVRManager.isHmdPresent)
-        {
-            xrOverlay = canvas.gameObject.AddComponent<OVROverlayCanvas>();
-            xrOverlay.rectTransform = panel;
-            xrOverlay.compositionMode = OVROverlayCanvas.CompositionMode.DepthTested;
-            xrOverlay.maxTextureSize = 2048;
-        }
+        if (sceneCameras == null && OVRManager.isHmdPresent)
+            HideOverlaySourcesFromSceneCameras();
+
+        if (xrOverlay == null && sceneCameras != null)
+            xrOverlay = CreateOverlay(canvas, 2048);
 
         KeepOverlayReadable(xrOverlay);
         UpdateStationDisplays();
@@ -591,23 +602,62 @@ public sealed class RecipeCard : MonoBehaviour
         return background;
     }
 
-    private static void SetStatusVisible(Canvas station, ref OVROverlayCanvas overlay, bool visible)
+    private void SetStatusVisible(Canvas station, ref OVROverlayCanvas overlay, bool visible)
     {
         if (station.gameObject.activeSelf != visible)
             station.gameObject.SetActive(visible);
-        if (!visible || !OVRManager.isHmdPresent)
+        if (!visible || sceneCameras == null)
             return;
 
         if (overlay == null)
-        {
-            // The station stays in world space. Meta composites it at that pose for both eyes.
-            overlay = station.gameObject.AddComponent<OVROverlayCanvas>();
-            overlay.rectTransform = (RectTransform)station.transform;
-            overlay.compositionMode = OVROverlayCanvas.CompositionMode.DepthTested;
-            overlay.maxTextureSize = 512;
-        }
-
+            overlay = CreateOverlay(station, 512);
         KeepOverlayReadable(overlay);
+    }
+
+    private void HideOverlaySourcesFromSceneCameras()
+    {
+        overlaySourceLayer = LayerMask.NameToLayer("Kitchen UI Overlay Source");
+        if (overlaySourceLayer < 0)
+            return;
+
+        // The SDK temporarily moves its source graphics to its own capture layer.
+        // Keep the source graphics out of the eye cameras between captures.
+        sceneCameras = rig != null ? rig.GetComponentsInChildren<Camera>(true) : new[] { view };
+        sceneCameraSourceVisibility = new bool[sceneCameras.Length];
+        int mask = 1 << overlaySourceLayer;
+        for (int i = 0; i < sceneCameras.Length; i++)
+        {
+            // An existing overlay can have its own offscreen camera under the rig.
+            if (sceneCameras[i].GetComponentInParent<OVROverlayCanvas>() != null)
+                continue;
+            sceneCameraSourceVisibility[i] = (sceneCameras[i].cullingMask & mask) != 0;
+            sceneCameras[i].cullingMask &= ~mask;
+        }
+    }
+
+    private void RestoreSceneCameraVisibility()
+    {
+        if (sceneCameras == null)
+            return;
+
+        int mask = 1 << overlaySourceLayer;
+        for (int i = 0; i < sceneCameras.Length; i++)
+            if (sceneCameras[i] != null && sceneCameraSourceVisibility[i])
+                sceneCameras[i].cullingMask |= mask;
+        sceneCameras = null;
+        sceneCameraSourceVisibility = null;
+    }
+
+    private OVROverlayCanvas CreateOverlay(Canvas source, int maxTextureSize)
+    {
+        foreach (Transform child in source.GetComponentsInChildren<Transform>(true))
+            child.gameObject.layer = overlaySourceLayer;
+
+        var overlay = source.gameObject.AddComponent<OVROverlayCanvas>();
+        overlay.rectTransform = (RectTransform)source.transform;
+        overlay.compositionMode = OVROverlayCanvas.CompositionMode.DepthTested;
+        overlay.maxTextureSize = maxTextureSize;
+        return overlay;
     }
 
     private static void KeepOverlayReadable(OVROverlayCanvas overlay)
