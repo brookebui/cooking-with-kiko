@@ -1,0 +1,564 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.UI;
+using UnityEngine.XR;
+
+public sealed class RecipeCard : MonoBehaviour
+{
+    private static readonly (string Title, string Detail)[] Steps =
+    {
+        ("Fill the pot", "Pick up the pot and fill it under the faucet."),
+        ("Boil the water", "Set the pot on the highlighted burner. Salt the water and bring it to a rolling boil."),
+        ("Add the spaghetti", "Pick up the pasta box and release it over the pot to add 200 g spaghetti."),
+        ("Cook the spaghetti", "Let the spaghetti boil until al dente. Save a splash of pasta water before draining."),
+        ("Prep the lemon", "Lightly grate the yellow peel. Lift and turn between strokes, then juice the lemon."),
+        ("Toss the spaghetti", "Toss with 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water."),
+        ("Finish and serve", "Finish with 40 g grated parmesan and black pepper.")
+    };
+
+    private static readonly Color TextColor = Color.white;
+    private static readonly Color SecondaryText = new Color32(255, 255, 255, 224);
+    private Color buttonIdle;
+    private Color buttonHover;
+    private Color buttonDisabled;
+    private KikoCardMascot mascot;
+
+    [SerializeField] private Shader overlayShader;
+    [SerializeField] private Canvas waterMeterCanvas;
+    [SerializeField] private Canvas boilTimerCanvas;
+    [SerializeField] private Vector3 viewOffset = new Vector3(0f, 0.035f, 0.4f);
+
+    private Canvas canvas;
+    private RectTransform panel;
+    private Font font;
+    private Material overlayMaterial;
+    private Texture2D roundedTexture;
+    private Sprite roundedSprite;
+    private Text progress;
+    private Text title;
+    private Text detail;
+    private Image previous;
+    private Image next;
+    private Image pointer;
+    private Image waterMeter;
+    private Text waterAmount;
+    private Text waterStatus;
+    private int displayedMl = -1;
+    private Image boilTimer;
+    private Text boilStatus;
+    private Text boilTime;
+    private int displayedSeconds = -1;
+    private RectTransform stepFace;
+    private const float FlipDuration = 0.26f;
+    private int flipTarget = -1;
+    private float flipElapsed;
+
+    public bool IsFillStep => step == 0;
+    public bool IsCookingSection => step >= 1 && step <= 3;
+    private bool pastaReady;
+    private RectTransform[] stack;
+    private Camera view;
+    private OVRCameraRig rig;
+    private OVROverlayCanvas xrOverlay;
+    private OVROverlayCanvas waterOverlay;
+    private OVROverlayCanvas boilOverlay;
+    private Canvas prepTip;
+    private OVROverlayCanvas prepOverlay;
+    private Text prepHeading;
+    private Text prepInstructions;
+    private RectTransform zestDemo;
+    private RectTransform tipBubble;
+    private CanvasGroup tipOpacity;
+    private float tipOpenedAt;
+    private int step;
+    private bool wasTriggerHeld;
+
+    private void Awake()
+    {
+        overlayMaterial = new Material(overlayShader);
+        font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        CreateRoundedSprite();
+        var tokens = KikoCardMascot.ReadData("kiko-tokens");
+        Color ink = KikoCardMascot.ColorFrom(tokens, "ink");
+        Color lavender = KikoCardMascot.ColorFrom(tokens, "lavenderLight");
+        Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
+        buttonIdle = KikoCardMascot.ColorFrom(tokens, "navy");
+        buttonHover = KikoCardMascot.ColorFrom(tokens, "royal");
+        buttonDisabled = buttonIdle;
+        buttonDisabled.a = 0.38f;
+        glass.a = 0.90f;
+        lavender.a = 0.65f;
+
+        GameObject container = new GameObject("Recipe Cards", typeof(RectTransform), typeof(Canvas));
+        container.transform.SetParent(transform, false);
+        canvas = container.GetComponent<Canvas>();
+        canvas.renderMode = RenderMode.WorldSpace;
+        canvas.sortingOrder = 20;
+        canvas.enabled = false;
+        panel = (RectTransform)container.transform;
+        panel.sizeDelta = new Vector2(328, 1500);
+
+        stack = new RectTransform[2];
+        stack[1] = Shape("Back card", new Vector2(18, 22), new Vector2(290, 150),
+            new Color(lavender.r, lavender.g, lavender.b, 0.40f)).rectTransform;
+        stack[0] = Shape("Next card", new Vector2(10, 13), new Vector2(304, 158),
+            lavender).rectTransform;
+        stepFace = new GameObject("Recipe step face", typeof(RectTransform)).GetComponent<RectTransform>();
+        Place(stepFace, Vector2.zero, panel.sizeDelta);
+        Shape("Card edge", new Vector2(0, 5), new Vector2(320, 174), new Color32(255, 255, 255, 232)).fillCenter = false;
+        Shape("Active card", new Vector2(0, 5), new Vector2(317, 171), glass);
+
+        Label("Recipe", "LEMON SPAGHETTI", new Vector2(-65, 63), new Vector2(150, 23), 15, ink, TextAnchor.MiddleLeft);
+        progress = Label("Step number", "", new Vector2(94, 63), new Vector2(96, 23), 15, ink, TextAnchor.MiddleRight);
+        title = Label("Step title", "", new Vector2(0, 27), new Vector2(280, 40), 29, ink, TextAnchor.MiddleLeft);
+        detail = Label("Instructions", "", new Vector2(0, -33), new Vector2(280, 88), 18, ink, TextAnchor.UpperLeft);
+        int faceIndex = stepFace.GetSiblingIndex();
+        while (panel.childCount > faceIndex + 1)
+            panel.GetChild(faceIndex + 1).SetParent(stepFace, false);
+
+        previous = Shape("Previous", new Vector2(-82, -108), new Vector2(150, 44), buttonIdle);
+        next = Shape("Next", new Vector2(82, -108), new Vector2(150, 44), buttonIdle);
+        Label("Previous label", "‹  Previous", previous.rectTransform.anchoredPosition,
+            new Vector2(140, 44), 20, TextColor, TextAnchor.MiddleCenter);
+        Label("Next label", "Next  ›", next.rectTransform.anchoredPosition,
+            new Vector2(140, 44), 20, TextColor, TextAnchor.MiddleCenter);
+        var character = new GameObject("Kiko", typeof(RectTransform), typeof(KikoCardMascot));
+        Place((RectTransform)character.transform, new Vector2(0f, 106f), new Vector2(96f, 78f));
+        mascot = character.GetComponent<KikoCardMascot>();
+        mascot.Initialize(overlayMaterial, font);
+
+        Vector2 recipeOffset = new Vector2(0, 550);
+        foreach (RectTransform cardElement in panel)
+            cardElement.anchoredPosition += recipeOffset;
+
+        waterMeterCanvas = PrepareStationCanvas(waterMeterCanvas, "Water Meter Display",
+            GetComponent<PotFilling>().FaucetOutlet, 0.24f);
+        boilTimerCanvas = PrepareStationCanvas(boilTimerCanvas, "Boil Timer Display",
+            GetComponent<BoilStep>().Burner, 0.30f);
+        waterMeter = CreateStatusPanel("Water meter", waterMeterCanvas, out waterStatus, out waterAmount);
+        boilTimer = CreateStatusPanel("Boil timer", boilTimerCanvas, out boilStatus, out boilTime);
+
+        pointer = Shape("Controller pointer", Vector2.zero, new Vector2(9, 9), TextColor);
+        pointer.enabled = false;
+        ShowStep();
+    }
+
+    private void OnDisable()
+    {
+        if (canvas != null)
+            canvas.gameObject.SetActive(false);
+        if (waterMeterCanvas != null)
+            waterMeterCanvas.gameObject.SetActive(false);
+        if (boilTimerCanvas != null)
+            boilTimerCanvas.gameObject.SetActive(false);
+        if (prepTip != null)
+            prepTip.gameObject.SetActive(false);
+    }
+
+    private void LateUpdate()
+    {
+        if (view == null)
+        {
+            // Use the same camera as Meta's compositor so the layer is submitted in head space.
+            view = OVRManager.FindMainCamera();
+            if (view == null)
+                return;
+
+            rig = view.GetComponentInParent<OVRCameraRig>();
+            panel.SetParent(view.transform, false);
+            panel.localPosition = viewOffset;
+            panel.localRotation = Quaternion.identity;
+            panel.localScale = Vector3.one * 0.00052f;
+            canvas.worldCamera = view;
+            canvas.enabled = true;
+        }
+
+        if (!canvas.gameObject.activeSelf)
+            canvas.gameObject.SetActive(true);
+
+        if (xrOverlay == null && OVRManager.isHmdPresent)
+        {
+            xrOverlay = canvas.gameObject.AddComponent<OVROverlayCanvas>();
+            xrOverlay.rectTransform = panel;
+            xrOverlay.compositionMode = OVROverlayCanvas.CompositionMode.DepthTested;
+            xrOverlay.maxTextureSize = 2048;
+        }
+
+        if (xrOverlay != null && xrOverlay.Overlay != null)
+            xrOverlay.Overlay.noDepthBufferTesting = true;
+
+        bool previousHit = false;
+        bool nextHit = false;
+        bool advance = false;
+        bool goBack = false;
+        Mouse mouse = Mouse.current;
+        if (mouse != null && Application.isFocused &&
+            HitCard(view.ScreenPointToRay(mouse.position.ReadValue()), out Vector2 mousePoint))
+        {
+            previousHit = previous.rectTransform.rect.Contains(mousePoint - previous.rectTransform.anchoredPosition);
+            nextHit = next.rectTransform.rect.Contains(mousePoint - next.rectTransform.anchoredPosition);
+            goBack = previousHit && mouse.leftButton.wasPressedThisFrame;
+            advance = nextHit && mouse.leftButton.wasPressedThisFrame;
+        }
+
+        UnityEngine.XR.InputDevice controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        bool tracked = controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool isTracked) && isTracked;
+        bool trigger = tracked && (controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool pressed)
+            ? pressed : OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch));
+        Transform aim = rig != null ? rig.rightControllerAnchor : null;
+        pointer.enabled = false;
+        if (tracked && aim != null && HitCard(new Ray(aim.position, aim.forward), out Vector2 controllerPoint))
+        {
+            pointer.enabled = true;
+            pointer.rectTransform.anchoredPosition = controllerPoint;
+            bool previousAimed = previous.rectTransform.rect.Contains(controllerPoint - previous.rectTransform.anchoredPosition);
+            bool nextAimed = next.rectTransform.rect.Contains(controllerPoint - next.rectTransform.anchoredPosition);
+            previousHit |= previousAimed;
+            nextHit |= nextAimed;
+            goBack |= previousAimed && trigger && !wasTriggerHeld;
+            advance |= nextAimed && trigger && !wasTriggerHeld;
+        }
+
+        wasTriggerHeld = trigger;
+        Keyboard keyboard = Keyboard.current;
+        if (keyboard != null && Application.isFocused)
+        {
+            goBack |= keyboard.pageUpKey.wasPressedThisFrame;
+            advance |= keyboard.pageDownKey.wasPressedThisFrame;
+        }
+
+        if (goBack != advance && flipTarget < 0)
+            BeginFlip(Mathf.Clamp(step + (advance ? 1 : -1), 0, Steps.Length - 1));
+
+        previous.color = step == 0 ? buttonDisabled : previousHit ? buttonHover : buttonIdle;
+        next.color = step == Steps.Length - 1 ? buttonDisabled : nextHit ? buttonHover : buttonIdle;
+    }
+
+    private bool HitCard(Ray ray, out Vector2 point)
+    {
+        point = default;
+        if (!new Plane(panel.forward, panel.position).Raycast(ray, out float distance))
+            return false;
+
+        point = panel.InverseTransformPoint(ray.GetPoint(distance));
+        return panel.rect.Contains(point);
+    }
+
+    private void Update()
+    {
+        if (flipTarget < 0)
+            return;
+
+        flipElapsed += Time.unscaledDeltaTime;
+        float fraction = Mathf.Clamp01(flipElapsed / FlipDuration);
+        if (fraction >= 0.5f && step != flipTarget)
+        {
+            step = flipTarget;
+            ShowStep();
+        }
+
+        stepFace.localScale = new Vector3(Mathf.Max(0.025f, Mathf.Abs(Mathf.Cos(fraction * Mathf.PI))), 1f, 1f);
+        if (fraction >= 1f)
+            flipTarget = -1;
+    }
+
+    public void AdvanceAfterFilling()
+    {
+        if (IsFillStep)
+        {
+            mascot.ReactToCompletion();
+            BeginFlip(1);
+        }
+    }
+
+    public void AdvanceAfterBoiling() => CompleteStep(1);
+    public void AdvanceAfterAddingPasta() => CompleteStep(2);
+
+    public void FinishCookingPasta()
+    {
+        pastaReady = true;
+        if (step == 3)
+        {
+            ShowStep();
+            mascot.ReactToCompletion();
+        }
+    }
+
+    private void CompleteStep(int completed)
+    {
+        if (step != completed)
+            return;
+
+        mascot.ReactToCompletion();
+        BeginFlip(completed + 1);
+    }
+
+    private void BeginFlip(int target)
+    {
+        if (target == step)
+            return;
+
+        flipTarget = target;
+        flipElapsed = 0f;
+    }
+
+    public void ShowBoilTimer(bool visible, string status, int seconds)
+    {
+        visible &= isActiveAndEnabled;
+        SetStatusVisible(boilTimerCanvas, ref boilOverlay, visible);
+        if (!visible)
+            return;
+
+        if (boilStatus.text != status)
+            boilStatus.text = status;
+        if (displayedSeconds != seconds)
+        {
+            boilTime.text = $"{seconds / 60:00}:{seconds % 60:00}";
+            displayedSeconds = seconds;
+        }
+    }
+
+    private static Canvas PrepareStationCanvas(Canvas display, string name, Transform fixture, float height)
+    {
+        if (display == null)
+            display = new GameObject(name, typeof(RectTransform), typeof(Canvas)).GetComponent<Canvas>();
+
+        var rect = (RectTransform)display.transform;
+        rect.SetParent(fixture.parent, false);
+        rect.SetPositionAndRotation(fixture.position + Vector3.up * height, fixture.parent.rotation);
+        rect.localScale = Vector3.one * 0.00135f;
+        rect.sizeDelta = new Vector2(268, 54);
+        display.renderMode = RenderMode.WorldSpace;
+        return display;
+    }
+
+    public void ShowPrepTip(Transform fixture, Vector3 offset, string heading, string instructions,
+        float hop = -1f, float stroke = 0f, bool showBubble = true)
+    {
+        bool jumping = hop >= 0f && fixture != null && isActiveAndEnabled;
+        mascot.gameObject.SetActive(!jumping);
+        bool visible = fixture != null && isActiveAndEnabled;
+        if (!visible)
+        {
+            if (prepTip != null)
+                SetStatusVisible(prepTip, ref prepOverlay, false);
+            return;
+        }
+
+        if (prepTip == null)
+        {
+            prepTip = PrepareStationCanvas(null, "Ingredient tip", fixture, 0f);
+            var rect = (RectTransform)prepTip.transform;
+            rect.SetParent(transform, false);
+            rect.sizeDelta = new Vector2(420, 244);
+            var tokens = KikoCardMascot.ReadData("kiko-tokens");
+            Color lavender = KikoCardMascot.ColorFrom(tokens, "lavenderLight");
+            Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
+            Color ink = KikoCardMascot.ColorFrom(tokens, "ink");
+            glass.a = 0.94f;
+            tipBubble = (RectTransform)new GameObject("Tip opening pivot", typeof(RectTransform), typeof(CanvasGroup)).transform;
+            Place(tipBubble, new Vector2(0f, 32f), Vector2.zero, rect);
+            tipOpacity = tipBubble.GetComponent<CanvasGroup>();
+            Image tail = Shape("Bubble tail", new Vector2(0f, -4f), new Vector2(16f, 16f), glass, tipBubble);
+            tail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+            tail.material = overlayMaterial;
+            Image edge = Shape("Tip edge", new Vector2(0f, -61f), new Vector2(344f, 122f), lavender, tipBubble);
+            edge.material = overlayMaterial;
+            Image background = Shape("Tip bubble", new Vector2(0f, -61f), new Vector2(340f, 118f), glass, tipBubble);
+            background.material = overlayMaterial;
+            prepHeading = Label("Tip heading", "", new Vector2(0f, 39f), new Vector2(310f, 25f), 19,
+                ink, TextAnchor.MiddleLeft, background.rectTransform);
+            prepInstructions = Label("Tip instructions", "", new Vector2(0f, -14f), new Vector2(310f, 76f), 15,
+                ink, TextAnchor.UpperLeft, background.rectTransform);
+            prepHeading.material = prepInstructions.material = overlayMaterial;
+
+            var guide = new GameObject("Kiko shows the zesting motion", typeof(RectTransform), typeof(KikoCardMascot));
+            zestDemo = (RectTransform)guide.transform;
+            Place(zestDemo, new Vector2(0f, 48f), new Vector2(70f, 70f), rect);
+            zestDemo.localScale = Vector3.one * 0.62f;
+            guide.GetComponent<KikoCardMascot>().Initialize(overlayMaterial, font);
+        }
+
+        Vector3 destination = fixture.position + offset;
+        prepTip.transform.SetPositionAndRotation(destination, Quaternion.identity);
+        prepTip.transform.localScale = Vector3.one * 0.00135f;
+        if (jumping && view != null)
+        {
+            float progress = Mathf.SmoothStep(0f, 1f, hop);
+            Vector3 stationMascot = destination + Vector3.up * (0.00135f * (56f - 18f * stroke));
+            Vector3 screen = view.WorldToViewportPoint(mascot.transform.position);
+            screen.z = Mathf.Max(0.4f, view.WorldToViewportPoint(stationMascot).z);
+            Vector3 start = view.ViewportToWorldPoint(screen);
+            Vector3 midpoint = Vector3.Lerp(start, stationMascot, progress) +
+                               Vector3.up * (0.14f * Mathf.Sin(progress * Mathf.PI));
+            prepTip.transform.position += midpoint - stationMascot;
+            zestDemo.localScale = Vector3.one * Mathf.Lerp(0.52f * screen.z / 0.54f, 0.62f, progress);
+        }
+
+        if (prepHeading.text != heading)
+            prepHeading.text = heading;
+        if (prepInstructions.text != instructions)
+        {
+            prepInstructions.text = instructions;
+            tipOpenedAt = Time.unscaledTime;
+        }
+        if (showBubble && !tipBubble.gameObject.activeSelf)
+            tipOpenedAt = Time.unscaledTime;
+        tipBubble.gameObject.SetActive(showBubble);
+        if (showBubble)
+        {
+            // Damped spring from the design system. The origin is the bubble's tail.
+            float time = Time.unscaledTime - tipOpenedAt;
+            const float decay = 5.5f;
+            const float frequency = 11.39f;
+            float spring = 1f - Mathf.Exp(-decay * time) *
+                (Mathf.Cos(frequency * time) + decay / frequency * Mathf.Sin(frequency * time));
+            tipBubble.localScale = Vector3.one * (0.4f + 0.6f * spring);
+            tipOpacity.alpha = Mathf.Clamp01(time / 0.17f);
+        }
+        zestDemo.gameObject.SetActive(jumping);
+        zestDemo.anchoredPosition = new Vector2(0f, 56f - 18f * stroke);
+        SetStatusVisible(prepTip, ref prepOverlay, true);
+    }
+
+    private Image CreateStatusPanel(string name, Canvas stationCanvas, out Text status, out Text value)
+    {
+        var display = (RectTransform)stationCanvas.transform;
+        Image background = Shape(name, Vector2.zero, new Vector2(268, 54),
+            new Color32(0, 0, 0, 206), display);
+        status = Label(name + " status", "", new Vector2(0, 13), new Vector2(254, 19), 14,
+            SecondaryText, TextAnchor.MiddleCenter, background.rectTransform);
+        value = Label(name + " value", "", new Vector2(0, -9), new Vector2(254, 24), 20,
+            TextColor, TextAnchor.MiddleCenter, background.rectTransform);
+        background.material = overlayMaterial;
+        status.material = overlayMaterial;
+        value.material = overlayMaterial;
+        stationCanvas.gameObject.SetActive(false);
+        return background;
+    }
+
+    private static void SetStatusVisible(Canvas station, ref OVROverlayCanvas overlay, bool visible)
+    {
+        if (station.gameObject.activeSelf != visible)
+            station.gameObject.SetActive(visible);
+        if (!visible || !OVRManager.isHmdPresent)
+            return;
+
+        if (overlay == null)
+        {
+            // The station stays in world space. Meta composites it at that pose for both eyes.
+            overlay = station.gameObject.AddComponent<OVROverlayCanvas>();
+            overlay.rectTransform = (RectTransform)station.transform;
+            overlay.compositionMode = OVROverlayCanvas.CompositionMode.DepthTested;
+            overlay.maxTextureSize = 512;
+        }
+
+        if (overlay.Overlay != null)
+            overlay.Overlay.noDepthBufferTesting = true;
+    }
+
+    public void ShowWaterMeter(bool visible, bool filling, int milliliters, int capacity)
+    {
+        visible &= isActiveAndEnabled;
+        SetStatusVisible(waterMeterCanvas, ref waterOverlay, visible);
+        if (!visible)
+            return;
+
+        string status = milliliters >= capacity ? "POT FILLED" : filling ? "FILLING" : "PLACE UNDER FAUCET";
+        if (waterStatus.text != status)
+            waterStatus.text = status;
+        if (displayedMl != milliliters)
+        {
+            waterAmount.text = $"{milliliters} / {capacity} mL";
+            displayedMl = milliliters;
+        }
+    }
+
+    private void ShowStep()
+    {
+        mascot.ShowRecipeStep(step, pastaReady);
+        progress.text = $"{step + 1} / {Steps.Length}";
+        bool finished = step == 3 && pastaReady;
+        title.text = finished ? "Pasta is ready" : Steps[step].Title;
+        detail.text = finished ? "Check for a firm bite. Save a splash of cooking water, then drain the spaghetti." : Steps[step].Detail;
+        for (int i = 0; i < stack.Length; i++)
+            stack[i].gameObject.SetActive(step + i + 1 < Steps.Length);
+    }
+
+    private Image Shape(string name, Vector2 position, Vector2 size, Color color, RectTransform parent = null)
+    {
+        var item = new GameObject(name, typeof(RectTransform), typeof(Image));
+        Place((RectTransform)item.transform, position, size, parent);
+        Image image = item.GetComponent<Image>();
+        image.sprite = roundedSprite;
+        if (parent == null)
+            image.material = overlayMaterial;
+        image.type = Image.Type.Sliced;
+        image.color = color;
+        image.raycastTarget = false;
+        return image;
+    }
+
+    private Text Label(string name, string value, Vector2 position, Vector2 size,
+        int fontSize, Color color, TextAnchor alignment, RectTransform parent = null)
+    {
+        var item = new GameObject(name, typeof(RectTransform), typeof(Text));
+        Place((RectTransform)item.transform, position, size, parent);
+        Text label = item.GetComponent<Text>();
+        label.font = font;
+        if (parent == null)
+            label.material = overlayMaterial;
+        label.text = value;
+        label.fontSize = fontSize;
+        label.fontStyle = alignment == TextAnchor.UpperLeft ? FontStyle.Normal : FontStyle.Bold;
+        label.alignment = alignment;
+        label.color = color;
+        label.raycastTarget = false;
+        return label;
+    }
+
+    private void Place(RectTransform item, Vector2 position, Vector2 size, RectTransform parent = null)
+    {
+        item.SetParent(parent != null ? parent : panel, false);
+        item.anchorMin = item.anchorMax = item.pivot = new Vector2(0.5f, 0.5f);
+        item.anchoredPosition = position;
+        item.sizeDelta = size;
+    }
+
+    private void CreateRoundedSprite()
+    {
+        const int size = 48;
+        const int radius = 15;
+        roundedTexture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+        roundedTexture.wrapMode = TextureWrapMode.Clamp;
+        Color32[] pixels = new Color32[size * size];
+        for (int y = 0; y < size; y++)
+        {
+            for (int x = 0; x < size; x++)
+            {
+                float dx = Mathf.Max(0f, Mathf.Abs(x + 0.5f - size * 0.5f) - (size * 0.5f - radius));
+                float dy = Mathf.Max(0f, Mathf.Abs(y + 0.5f - size * 0.5f) - (size * 0.5f - radius));
+                byte alpha = (byte)(255 * Mathf.Clamp01(radius + 0.5f - Mathf.Sqrt(dx * dx + dy * dy)));
+                pixels[y * size + x] = new Color32(255, 255, 255, alpha);
+            }
+        }
+
+        roundedTexture.SetPixels32(pixels);
+        roundedTexture.Apply(false, true);
+        roundedSprite = Sprite.Create(roundedTexture, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f),
+            100f, 0, SpriteMeshType.FullRect, Vector4.one * radius);
+    }
+
+    private void OnDestroy()
+    {
+        if (canvas != null)
+            Destroy(canvas.gameObject);
+        if (waterMeter != null)
+            Destroy(waterMeter.gameObject);
+        if (boilTimer != null)
+            Destroy(boilTimer.gameObject);
+        Destroy(overlayMaterial);
+        Destroy(roundedSprite);
+        Destroy(roundedTexture);
+    }
+}

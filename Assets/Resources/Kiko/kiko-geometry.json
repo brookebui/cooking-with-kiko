@@ -1,0 +1,255 @@
+{
+  "source": "Figma file Kiko VRAR (VgBpOB1ZQusPfA7BrTcZ7q), node 40:2, 2048 x 2048 canvas. Same vector also in SI-559 Cooking Character (niL1WvN2lGcynvUNysCimy), node 2:2.",
+  "canvas": {
+    "width": 2048,
+    "height": 2048
+  },
+  "characterBounds": {
+    "x": 589,
+    "y": 605,
+    "width": 1001,
+    "height": 892,
+    "note": "Union of all parts. Kiko height = 892 units = 1.0 in kiko-states.json distances."
+  },
+  "drawOrder": [
+    "shadow",
+    "glow",
+    "body",
+    "hat.band",
+    "hat.crown",
+    "eyeL",
+    "eyeR",
+    "glyph"
+  ],
+  "parts": {
+    "body": {
+      "path": "M79.9359 320.366C-10.0641 400.366 -20.0641 520.366 29.9359 615.366C89.9359 730.366 234.936 795.366 379.936 765.366C534.936 733.366 654.936 625.366 629.936 480.366L627.936 440.366C724.936 385.366 854.936 320.366 879.936 240.366C907.936 145.366 827.936 130.366 757.936 162.366C659.936 202.366 579.936 264.366 517.936 308.366L487.936 290.366C549.936 224.366 632.936 130.366 623.936 62.3656C616.936 -11.6344 547.936 -10.6344 493.936 18.3656L369.936 92.3656L79.9359 320.366Z",
+      "offset": [
+        704,
+        724
+      ],
+      "size": [
+        885.67,
+        772.66
+      ],
+      "fillFlat": "#2F388D",
+      "fillGradient": "body",
+      "pivot": [
+        1146.8,
+        1496.7
+      ],
+      "pivotNote": "bottom center: squash and stretch from the ground",
+      "file": "assets/svg/body.svg",
+      "note": "Ears are part of the body path. Splitting ears into their own layer is recommended (see 05_ART_EXPORT_CHECKLIST.md)."
+    },
+    "hat.band": {
+      "path": "M0 82C84 110 274 78 374 0C420 96 324 196 190 204C102 210 52 204 4 158L0 82Z",
+      "offset": [
+        736,
+        890
+      ],
+      "size": [
+        385.66,
+        205.94
+      ],
+      "fillFlat": "#8D99FE",
+      "fillGradient": "band",
+      "parent": "hat",
+      "file": "assets/svg/hat-band.svg"
+    },
+    "hat.crown": {
+      "path": "M117 123C125 57 201 0 261 0C305 0 346 22 381 50C426 29 473 34 517 53C563 73 585 109 589 163C603 256 528 325 441 376C381 412 270 433 210 423C154 418 103 406 68 386C26 362 0 328 0 284C0 216 46 151 117 123Z",
+      "offset": [
+        589,
+        605
+      ],
+      "size": [
+        590.69,
+        425.49
+      ],
+      "fillFlat": "#D7DBFE",
+      "fillGradient": "crown",
+      "parent": "hat",
+      "file": "assets/svg/hat-crown.svg"
+    },
+    "eyeL": {
+      "path": "M74.5669 80.8569C69.6872 123.102 49.2754 155.447 28.9758 153.103C8.67627 150.758 -3.82399 114.611 1.05572 72.3656C5.93543 30.1206 26.3473 -2.22495 46.6468 0.119842C66.9464 2.46464 79.4466 38.6118 74.5669 80.8569Z",
+      "offset": [
+        831,
+        1160
+      ],
+      "size": [
+        75.62,
+        153.22
+      ],
+      "fillFlat": "#FEFEFE",
+      "fillGradient": "eye",
+      "pivot": [
+        868.8,
+        1236.6
+      ],
+      "pivotNote": "center",
+      "file": "assets/svg/eye.svg"
+    },
+    "eyeR": {
+      "path": "M74.5669 80.8569C69.6872 123.102 49.2754 155.447 28.9758 153.103C8.67627 150.758 -3.82399 114.611 1.05572 72.3656C5.93543 30.1206 26.3473 -2.22495 46.6468 0.119842C66.9464 2.46464 79.4466 38.6118 74.5669 80.8569Z",
+      "offset": [
+        975,
+        1194
+      ],
+      "size": [
+        75.62,
+        153.22
+      ],
+      "fillFlat": "#FEFEFE",
+      "fillGradient": "eye",
+      "pivot": [
+        1012.8,
+        1270.6
+      ],
+      "pivotNote": "center",
+      "file": "assets/svg/eye.svg"
+    }
+  },
+  "groups": {
+    "hat": {
+      "children": [
+        "hat.band",
+        "hat.crown"
+      ],
+      "pivot": [
+        884.3,
+        1095.9
+      ],
+      "pivotNote": "bottom center of the hat, where it sits on the head"
+    },
+    "eyes": {
+      "children": [
+        "eyeL",
+        "eyeR"
+      ]
+    }
+  },
+  "anchors": {
+    "glyph": {
+      "point": [
+        1300,
+        620
+      ],
+      "note": "Top-right of the hat. Glyphs are centered here, unaffected by body squash but follow body position."
+    },
+    "bubbleTail": {
+      "point": [
+        1260,
+        760
+      ],
+      "note": "Where the tip bubble's tail points (near the ear/hat). The bubble sits up and to the right of Kiko by default."
+    },
+    "shadow": {
+      "center": [
+        1110,
+        1520
+      ],
+      "rx": 320,
+      "ry": 40,
+      "blur": 18,
+      "color": "#1E2560",
+      "opacity": 0.22
+    },
+    "glow": {
+      "center": [
+        1147,
+        1110
+      ],
+      "radius": 560,
+      "color": "#8F9BFF",
+      "note": "Soft radial glow behind Kiko, used in dormant (pulse) and activate (fades out)."
+    }
+  },
+  "gradients": {
+    "body": {
+      "type": "linear-vertical",
+      "stops": [
+        [
+          0,
+          "#4351C9"
+        ],
+        [
+          0.55,
+          "#2F3A8F"
+        ],
+        [
+          1,
+          "#232B73"
+        ]
+      ]
+    },
+    "crown": {
+      "type": "linear-vertical",
+      "stops": [
+        [
+          0,
+          "#FFFFFF"
+        ],
+        [
+          0.7,
+          "#E4E7FF"
+        ],
+        [
+          1,
+          "#CBD0FF"
+        ]
+      ]
+    },
+    "band": {
+      "type": "linear-vertical",
+      "stops": [
+        [
+          0,
+          "#B4BCFF"
+        ],
+        [
+          1,
+          "#7C88FF"
+        ]
+      ]
+    },
+    "eye": {
+      "type": "linear-vertical",
+      "stops": [
+        [
+          0,
+          "#FFFFFF"
+        ],
+        [
+          1,
+          "#DCE0FF"
+        ]
+      ]
+    }
+  },
+  "effects": {
+    "bodyInnerHighlight": {
+      "type": "innerShadow",
+      "color": "#FFFFFF",
+      "opacity": 0.35,
+      "y": 10,
+      "blur": 18
+    },
+    "bodyInnerShade": {
+      "type": "innerShadow",
+      "color": "#0E1240",
+      "opacity": 0.35,
+      "y": -14,
+      "blur": 26
+    },
+    "dropShadow": {
+      "type": "dropShadow",
+      "color": "#1E2560",
+      "opacity": 0.25,
+      "y": 22,
+      "blur": 44
+    },
+    "note": "Effects are optional polish. In Unity, bake highlights into the sprites rather than computing them live."
+  }
+}

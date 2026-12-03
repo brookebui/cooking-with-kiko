@@ -1,0 +1,71 @@
+{
+  "color": {
+    "navy": "#2F3A8F",
+    "navyDeep": "#232B73",
+    "royal": "#4351C9",
+    "lavender": "#8F9BFF",
+    "lavenderLight": "#B4BCFF",
+    "periwinkle": "#7E8BFF",
+    "hatWhite": "#FFFFFF",
+    "hatTint": "#CBD0FF",
+    "ink": "#1E2560",
+    "white": "#FFFFFF",
+    "glyph": "#FFFFFF",
+    "glyphOutline": "#8F9BFF",
+    "warning": "#FF8A5B",
+    "success": "#5BD68A",
+    "bgDark": "#0B0B0F",
+    "bgLight": "#F4F5FB",
+    "bgLavender": "radial-gradient(circle at 50% 38%, #FFFFFF 0%, #EEF0FF 45%, #D6DBFF 100%)"
+  },
+  "glass": {
+    "fill": "rgba(255,255,255,0.60)",
+    "stroke": "rgba(255,255,255,0.95)",
+    "strokeWidth": 2,
+    "blur": 24,
+    "shadow": "0 18px 40px rgba(30,37,96,0.18)"
+  },
+  "glow": {
+    "color": "#8F9BFF",
+    "blur": 16,
+    "opacity": 0.8
+  },
+  "radius": {
+    "bubble": 36,
+    "chip": 20,
+    "pill": 40,
+    "button": 24
+  },
+  "type": {
+    "family": "Nunito",
+    "familyNote": "Open-license rounded font (Google Fonts, SIL OFL). SF Pro Rounded is licensed for Apple platforms only, so do not ship it in the Quest build.",
+    "fallback": [
+      "SF Pro Rounded",
+      "system-ui",
+      "sans-serif"
+    ],
+    "tipBody": {
+      "size": 34,
+      "weight": 700,
+      "lineHeight": 42,
+      "color": "#1E2560"
+    },
+    "chip": {
+      "size": 22,
+      "weight": 800,
+      "color": "#FFFFFF"
+    },
+    "stepLabel": {
+      "size": 22,
+      "weight": 700,
+      "color": "#1E2560"
+    },
+    "sizesNote": "Sizes are px at a 1080 px tall reference view. In AR, tip body text should be at least ~1.5 cm cap height at 0.6 m (Meta recommends larger, high-contrast text in passthrough)."
+  },
+  "motionTokens": {
+    "uiQuick": 0.2,
+    "uiStandard": 0.35,
+    "uiEmphasis": 0.5,
+    "typewriterCharsPerSecond": 45
+  }
+}

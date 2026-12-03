@@ -1,0 +1,1658 @@
+{
+  "name": "Kiko state system",
+  "version": "0.1.0-draft",
+  "status": "Draft for team review. Values for activate come from the approved Figma intro; others are first-pass and should be tuned in the viewer.",
+  "units": {
+    "time": "seconds from state enter",
+    "distance": "fraction of Kiko height (1.0 = Kiko height = 892 Figma units = ~0.18 m in AR)",
+    "rotation": "degrees, positive = counterclockwise",
+    "scale": "multiplier, 1 = rest",
+    "opacity": "0 to 1"
+  },
+  "trackFormat": "tracks[target.property] = [[time, value, easeIntoThisKey?], ...]. Targets: body (whole character root), hat, eyes, eyeL, eyeR, shadow, glow, glyph. Properties: x, y, rot, sx, sy, s, opacity.",
+  "easings": {
+    "linear": {
+      "cubicBezier": [
+        0,
+        0,
+        1,
+        1
+      ],
+      "unity": "Ease.Linear",
+      "css": "linear"
+    },
+    "smooth": {
+      "cubicBezier": [
+        0.33,
+        0,
+        0.2,
+        1
+      ],
+      "unity": "Ease.OutCubic (closest)",
+      "css": "cubic-bezier(0.33,0,0.2,1)"
+    },
+    "out": {
+      "cubicBezier": [
+        0.22,
+        1,
+        0.36,
+        1
+      ],
+      "unity": "Ease.OutQuint",
+      "css": "cubic-bezier(0.22,1,0.36,1)"
+    },
+    "in": {
+      "cubicBezier": [
+        0.55,
+        0,
+        1,
+        0.45
+      ],
+      "unity": "Ease.InCubic",
+      "css": "cubic-bezier(0.55,0,1,0.45)"
+    },
+    "inOut": {
+      "cubicBezier": [
+        0.65,
+        0,
+        0.35,
+        1
+      ],
+      "unity": "Ease.InOutCubic",
+      "css": "cubic-bezier(0.65,0,0.35,1)"
+    },
+    "back": {
+      "cubicBezier": [
+        0.34,
+        1.56,
+        0.64,
+        1
+      ],
+      "unity": "Ease.OutBack (overshoot ~1.7)",
+      "css": "cubic-bezier(0.34,1.56,0.64,1)"
+    },
+    "spring": {
+      "spring": {
+        "stiffness": 160,
+        "damping": 11,
+        "mass": 1
+      },
+      "unity": "Custom spring (see 03_MOTION_SPEC.md) or Ease.OutElastic with low amplitude",
+      "css": "n/a, evaluate spring in runtime"
+    }
+  },
+  "defaults": {
+    "blink": {
+      "intervalMin": 2.2,
+      "intervalMax": 5.0,
+      "close": 0.06,
+      "hold": 0.04,
+      "open": 0.1,
+      "doubleBlinkChance": 0.15,
+      "eyeOffsetSeconds": 0.03
+    },
+    "hatFollowThrough": {
+      "loopPhaseLagSeconds": 0.12,
+      "loopRotMultiplier": 1.4,
+      "loopRotLagSeconds": 0.1
+    },
+    "shadow": {
+      "scaleWithHeight": -0.6,
+      "opacityWithHeight": -0.5,
+      "note": "Shadow shrinks and fades as Kiko rises (per unit of Kiko height)."
+    },
+    "autoSleepSeconds": 45,
+    "kikoHeightMetersInAR": 0.18,
+    "figmaUnitsPerKikoHeight": 892.0
+  },
+  "eyeSets": {
+    "open": {
+      "shape": "oval",
+      "scaleY": 1.0,
+      "offset": [
+        0,
+        0
+      ],
+      "note": "Original Figma eye ovals.",
+      "units": "fraction of Kiko height"
+    },
+    "blink": {
+      "shape": "oval",
+      "scaleY": 0.1,
+      "offset": [
+        0,
+        0
+      ],
+      "units": "fraction of Kiko height"
+    },
+    "sleepy": {
+      "shape": "arcDown",
+      "strokeWidth": 0.022,
+      "arcWidth": 0.11,
+      "arcDepth": 0.035,
+      "offset": [
+        0,
+        0.02
+      ],
+      "note": "Closed, curve opens upward like a calm smile (‿). Placeholder until art exists.",
+      "units": "fraction of Kiko height"
+    },
+    "happy": {
+      "shape": "arcUp",
+      "strokeWidth": 0.022,
+      "arcWidth": 0.11,
+      "arcDepth": 0.04,
+      "offset": [
+        0,
+        -0.005
+      ],
+      "note": "Closed, curve opens downward (^ ^).",
+      "units": "fraction of Kiko height"
+    },
+    "wide": {
+      "shape": "oval",
+      "scaleX": 1.1,
+      "scaleY": 1.15,
+      "offset": [
+        0,
+        -0.008
+      ],
+      "units": "fraction of Kiko height"
+    },
+    "lookUp": {
+      "shape": "oval",
+      "scaleY": 1.0,
+      "offset": [
+        0.014,
+        -0.014
+      ],
+      "units": "fraction of Kiko height"
+    },
+    "lookAt": {
+      "shape": "oval",
+      "scaleY": 1.0,
+      "offset": [
+        0.013,
+        0.009
+      ],
+      "note": "Offset is multiplied by the normalized direction to the target. Default points down-right toward the counter.",
+      "units": "fraction of Kiko height"
+    },
+    "uneven": {
+      "shape": "oval",
+      "left": {
+        "scaleY": 1.0,
+        "offset": [
+          0,
+          0
+        ]
+      },
+      "right": {
+        "scaleY": 0.75,
+        "offset": [
+          0,
+          -0.012
+        ]
+      },
+      "note": "Reads as a puzzled squint.",
+      "units": "fraction of Kiko height"
+    }
+  },
+  "glyphs": {
+    "ellipsis": {
+      "char": "…",
+      "meaning": "Working on it / thinking",
+      "draw": "three dots, diameter 0.035, gap 0.018",
+      "motion": {
+        "type": "staggerBounce",
+        "amp": 0.02,
+        "period": 1.2,
+        "stagger": 0.12
+      }
+    },
+    "exclaim": {
+      "char": "!",
+      "meaning": "Pay attention / careful",
+      "draw": "rounded bar 0.03 x 0.1 plus dot 0.03",
+      "motion": {
+        "type": "popShake",
+        "popScale": [
+          0,
+          1.3,
+          1
+        ],
+        "popTimes": [
+          0,
+          0.12,
+          0.24
+        ],
+        "shakeDeg": 8,
+        "shakeCycles": 3,
+        "shakeDuration": 0.3,
+        "then": "holdPulse",
+        "pulseScale": 1.06,
+        "pulsePeriod": 0.9
+      }
+    },
+    "question": {
+      "char": "?",
+      "meaning": "I need you / unsure",
+      "draw": "rounded question mark stroke 0.028, height 0.11",
+      "motion": {
+        "type": "wobble",
+        "rotDeg": 8,
+        "period": 1.2,
+        "bob": 0.008
+      }
+    },
+    "check": {
+      "char": "✓",
+      "meaning": "Done",
+      "draw": "check stroke 0.03, width 0.1",
+      "motion": {
+        "type": "drawOn",
+        "duration": 0.35,
+        "ease": "out",
+        "hold": 1.0,
+        "fadeOut": 0.25
+      }
+    },
+    "sparkle": {
+      "char": "✦",
+      "meaning": "Magic moment / celebrate",
+      "draw": "4-point star, inner radius 0.32",
+      "motion": {
+        "type": "twinkle",
+        "scale": [
+          0,
+          1.3,
+          0
+        ],
+        "times": [
+          0,
+          0.18,
+          0.55
+        ],
+        "rotDeg": 90
+      }
+    },
+    "zzz": {
+      "char": "z",
+      "meaning": "Sleeping / dormant",
+      "draw": "lowercase z, rounded, 0.05 tall, three staggered",
+      "motion": {
+        "type": "driftUp",
+        "rise": 0.08,
+        "fade": true,
+        "period": 2.4,
+        "stagger": 0.8
+      }
+    },
+    "listen": {
+      "char": ")))",
+      "meaning": "Listening",
+      "draw": "three concentric arcs",
+      "motion": {
+        "type": "pulseOut",
+        "period": 1.0,
+        "stagger": 0.15
+      }
+    },
+    "arrow": {
+      "char": "→",
+      "meaning": "Look here (optional)",
+      "draw": "short rounded arrow pointing at target",
+      "motion": {
+        "type": "nudge",
+        "amp": 0.015,
+        "period": 0.8
+      }
+    }
+  },
+  "states": [
+    {
+      "id": "dormant",
+      "label": "Dormant",
+      "type": "loop",
+      "trigger": "App start, after dismiss, or long inactivity. Waiting to be activated.",
+      "eyes": {
+        "set": "sleepy",
+        "blink": false
+      },
+      "glyph": "zzz",
+      "bubble": false,
+      "rest": {
+        "scale": 0.8,
+        "opacity": 0.75,
+        "saturation": 0.7
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.012,
+          "period": 3.6
+        },
+        "sway": {
+          "deg": 1.0,
+          "period": 7.0
+        },
+        "breathe": {
+          "sy": 0.01,
+          "period": 4.0
+        },
+        "glow": {
+          "opacityMin": 0.25,
+          "opacityMax": 0.6,
+          "period": 2.4
+        }
+      },
+      "previewSeconds": 5,
+      "next": {
+        "onActivate": "activate"
+      }
+    },
+    {
+      "id": "activate",
+      "label": "Wake up",
+      "type": "oneShot",
+      "duration": 1.6,
+      "trigger": "User pinches, pokes, or gazes at Kiko for 0.6 s.",
+      "eyes": {
+        "set": "open",
+        "blink": false,
+        "note": "Eyes are closed (scaleY 0.1) until landing, then pop open. Blinks resume in idle."
+      },
+      "glyph": "sparkle",
+      "glyphAt": 0.85,
+      "bubble": false,
+      "tracks": {
+        "body.opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.16,
+            1,
+            "out"
+          ]
+        ],
+        "body.y": [
+          [
+            0,
+            0.1794,
+            "linear"
+          ],
+          [
+            0.38,
+            -0.0785,
+            "out"
+          ],
+          [
+            0.64,
+            0.0785,
+            "in"
+          ],
+          [
+            0.8,
+            -0.0291,
+            "out"
+          ],
+          [
+            0.96,
+            0.0101,
+            "inOut"
+          ],
+          [
+            1.12,
+            0.0,
+            "inOut"
+          ]
+        ],
+        "body.sx": [
+          [
+            0,
+            0.35,
+            "linear"
+          ],
+          [
+            0.38,
+            0.86,
+            "out"
+          ],
+          [
+            0.64,
+            1.18,
+            "in"
+          ],
+          [
+            0.8,
+            0.95,
+            "out"
+          ],
+          [
+            0.96,
+            1.03,
+            "inOut"
+          ],
+          [
+            1.12,
+            1,
+            "inOut"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            0.35,
+            "linear"
+          ],
+          [
+            0.38,
+            1.14,
+            "out"
+          ],
+          [
+            0.64,
+            0.84,
+            "in"
+          ],
+          [
+            0.8,
+            1.06,
+            "out"
+          ],
+          [
+            0.96,
+            0.98,
+            "inOut"
+          ],
+          [
+            1.12,
+            1,
+            "inOut"
+          ]
+        ],
+        "body.rot": [
+          [
+            0,
+            10
+          ],
+          [
+            0.38,
+            -4,
+            "out"
+          ],
+          [
+            0.64,
+            0,
+            "in"
+          ]
+        ],
+        "hat.y": [
+          [
+            0,
+            0
+          ],
+          [
+            0.38,
+            0.0202,
+            "out"
+          ],
+          [
+            0.7,
+            0.0291,
+            "in"
+          ],
+          [
+            0.88,
+            -0.0583,
+            "out"
+          ],
+          [
+            1.06,
+            0.009,
+            "in"
+          ],
+          [
+            1.22,
+            0,
+            "out"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.7,
+            0
+          ],
+          [
+            0.88,
+            9,
+            "out"
+          ],
+          [
+            1.04,
+            -6,
+            "inOut"
+          ],
+          [
+            1.2,
+            3,
+            "inOut"
+          ],
+          [
+            1.36,
+            0,
+            "inOut"
+          ]
+        ],
+        "eyes.sy": [
+          [
+            0,
+            0.1
+          ],
+          [
+            0.74,
+            0.1
+          ],
+          [
+            0.9,
+            1.15,
+            "out"
+          ],
+          [
+            1.02,
+            1,
+            "inOut"
+          ]
+        ],
+        "shadow.sx": [
+          [
+            0,
+            0.3
+          ],
+          [
+            0.38,
+            0.6,
+            "out"
+          ],
+          [
+            0.64,
+            1.15,
+            "in"
+          ],
+          [
+            0.8,
+            0.9,
+            "out"
+          ],
+          [
+            1.12,
+            1,
+            "inOut"
+          ]
+        ],
+        "shadow.opacity": [
+          [
+            0,
+            0
+          ],
+          [
+            0.38,
+            0.35,
+            "out"
+          ],
+          [
+            0.64,
+            1,
+            "in"
+          ]
+        ],
+        "glow.opacity": [
+          [
+            0,
+            0.6
+          ],
+          [
+            0.5,
+            0,
+            "out"
+          ]
+        ]
+      },
+      "previewSeconds": 2.4,
+      "next": {
+        "default": "idle",
+        "ifStepPending": "tip"
+      }
+    },
+    {
+      "id": "idle",
+      "label": "Idle",
+      "type": "loop",
+      "trigger": "Between steps, nothing to say.",
+      "eyes": {
+        "set": "open",
+        "blink": true
+      },
+      "glyph": null,
+      "bubble": false,
+      "loop": {
+        "bob": {
+          "amp": 0.016,
+          "period": 2.6
+        },
+        "sway": {
+          "deg": 1.5,
+          "period": 5.2
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 5,
+      "next": {
+        "afterIdleSeconds": 45,
+        "to": "dismiss"
+      }
+    },
+    {
+      "id": "listening",
+      "label": "Listening",
+      "type": "loop",
+      "trigger": "User is speaking or a voice command is being captured.",
+      "eyes": {
+        "set": "wide",
+        "blink": true,
+        "blinkIntervalScale": 1.5
+      },
+      "glyph": "listen",
+      "glyphOptional": true,
+      "bubble": false,
+      "rest": {
+        "scale": 1.03,
+        "rot": -3
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.008,
+          "period": 0.9
+        },
+        "sway": {
+          "deg": 0.8,
+          "period": 3.0
+        },
+        "breathe": {
+          "sy": 0.01,
+          "period": 2.0
+        }
+      },
+      "previewSeconds": 4,
+      "next": {
+        "default": "thinking"
+      }
+    },
+    {
+      "id": "thinking",
+      "label": "Thinking",
+      "type": "loop",
+      "trigger": "Loading or preparing the next tip, or scanning the kitchen.",
+      "eyes": {
+        "set": "lookUp",
+        "blink": true,
+        "blinkIntervalScale": 1.3,
+        "drift": {
+          "amp": 0.006,
+          "period": 2.2
+        }
+      },
+      "glyph": "ellipsis",
+      "bubble": false,
+      "rest": {
+        "rot": 4
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.01,
+          "period": 3.2
+        },
+        "sway": {
+          "deg": 2.5,
+          "period": 4.4
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 4,
+      "next": {
+        "default": "tip",
+        "ifNeedsInput": "unsure"
+      }
+    },
+    {
+      "id": "tip",
+      "label": "Giving a tip",
+      "type": "entryThenLoop",
+      "trigger": "A new step starts and its tip is shown.",
+      "eyes": {
+        "set": "open",
+        "blink": true,
+        "moment": {
+          "set": "happy",
+          "from": 0.3,
+          "to": 0.8
+        }
+      },
+      "glyph": null,
+      "bubble": true,
+      "bubbleOpenAt": 0.15,
+      "tracks": {
+        "body.y": [
+          [
+            0,
+            0
+          ],
+          [
+            0.12,
+            -0.0448,
+            "out"
+          ],
+          [
+            0.28,
+            0.0045,
+            "in"
+          ],
+          [
+            0.4,
+            0,
+            "out"
+          ]
+        ],
+        "body.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            0.94,
+            "out"
+          ],
+          [
+            0.28,
+            1.08,
+            "in"
+          ],
+          [
+            0.4,
+            1,
+            "out"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            1.07,
+            "out"
+          ],
+          [
+            0.28,
+            0.92,
+            "in"
+          ],
+          [
+            0.4,
+            1,
+            "out"
+          ]
+        ],
+        "hat.y": [
+          [
+            0.12,
+            0
+          ],
+          [
+            0.26,
+            -0.0224,
+            "out"
+          ],
+          [
+            0.44,
+            0,
+            "in"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.26,
+            0
+          ],
+          [
+            0.4,
+            -6,
+            "out"
+          ],
+          [
+            0.56,
+            3,
+            "inOut"
+          ],
+          [
+            0.7,
+            0,
+            "inOut"
+          ]
+        ]
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.016,
+          "period": 2.6
+        },
+        "sway": {
+          "deg": 1.5,
+          "period": 5.2
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 5,
+      "next": {
+        "onStepComplete": "stepDone",
+        "onTarget": "lookAt",
+        "onHazard": "careful"
+      }
+    },
+    {
+      "id": "lookAt",
+      "label": "Look here",
+      "type": "entryThenLoop",
+      "trigger": "The current tip refers to a real object (onion, pot, pan). Needs a target direction.",
+      "eyes": {
+        "set": "lookAt",
+        "blink": true
+      },
+      "glyph": "arrow",
+      "glyphOptional": true,
+      "bubble": true,
+      "tracks": {
+        "body.rot": [
+          [
+            0,
+            0
+          ],
+          [
+            0.3,
+            -9,
+            "spring"
+          ]
+        ],
+        "body.x": [
+          [
+            0,
+            0
+          ],
+          [
+            0.3,
+            0.0336,
+            "spring"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.15,
+            0
+          ],
+          [
+            0.3,
+            -6,
+            "out"
+          ],
+          [
+            0.54,
+            0,
+            "inOut"
+          ]
+        ],
+        "eyes.x": [
+          [
+            0,
+            0
+          ],
+          [
+            0.2,
+            1,
+            "out"
+          ]
+        ],
+        "eyes.y": [
+          [
+            0,
+            0
+          ],
+          [
+            0.2,
+            1,
+            "out"
+          ]
+        ]
+      },
+      "hold": {
+        "body.rot": -9,
+        "body.x": 0.0336
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.012,
+          "period": 2.6
+        },
+        "sway": {
+          "deg": 0.8,
+          "period": 5.2
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 4,
+      "notes": "Lean direction and eye offset follow the target direction. -9 deg and +x are for a target to Kiko's right. Mirror for a target on the left.",
+      "next": {
+        "onTargetCleared": "tip"
+      }
+    },
+    {
+      "id": "careful",
+      "label": "Careful",
+      "type": "entryThenLoop",
+      "trigger": "Knife, heat, boiling water, or a hot pan. Can interrupt any state except dismiss.",
+      "eyes": {
+        "set": "wide",
+        "blink": true,
+        "blinkIntervalScale": 2.0,
+        "override": {
+          "scaleY": 1.2
+        }
+      },
+      "glyph": "exclaim",
+      "bubble": true,
+      "bubbleVariant": "warning",
+      "tracks": {
+        "body.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.08,
+            0.95,
+            "out"
+          ],
+          [
+            0.3,
+            1,
+            "out"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            1
+          ],
+          [
+            0.08,
+            1.08,
+            "out"
+          ],
+          [
+            0.3,
+            1,
+            "out"
+          ]
+        ],
+        "body.x": [
+          [
+            0.08,
+            0
+          ],
+          [
+            0.13,
+            0.01,
+            "inOut"
+          ],
+          [
+            0.18,
+            -0.01,
+            "inOut"
+          ],
+          [
+            0.23,
+            0.008,
+            "inOut"
+          ],
+          [
+            0.28,
+            -0.006,
+            "inOut"
+          ],
+          [
+            0.33,
+            0,
+            "inOut"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.08,
+            0
+          ],
+          [
+            0.18,
+            -5,
+            "out"
+          ],
+          [
+            0.3,
+            3,
+            "inOut"
+          ],
+          [
+            0.42,
+            0,
+            "inOut"
+          ]
+        ]
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.01,
+          "period": 1.8
+        },
+        "sway": {
+          "deg": 0.6,
+          "period": 3.0
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 4,
+      "next": {
+        "onHazardCleared": "tip"
+      }
+    },
+    {
+      "id": "unsure",
+      "label": "Unsure",
+      "type": "loop",
+      "trigger": "Kiko needs input, did not understand, or asks the user a question.",
+      "eyes": {
+        "set": "uneven",
+        "blink": true
+      },
+      "glyph": "question",
+      "bubble": true,
+      "bubbleVariant": "question",
+      "rest": {
+        "rot": 8
+      },
+      "loop": {
+        "bob": {
+          "amp": 0.012,
+          "period": 2.4
+        },
+        "sway": {
+          "deg": 3.0,
+          "period": 2.4
+        },
+        "breathe": {
+          "sy": 0.012,
+          "period": 3.0
+        }
+      },
+      "previewSeconds": 4,
+      "next": {
+        "onAnswer": "listening",
+        "default": "tip"
+      }
+    },
+    {
+      "id": "stepDone",
+      "label": "Step done",
+      "type": "oneShot",
+      "duration": 1.6,
+      "trigger": "User completes a step.",
+      "eyes": {
+        "set": "happy",
+        "blink": false
+      },
+      "glyph": "check",
+      "glyphAt": 0.17,
+      "bubble": false,
+      "tracks": {
+        "body.y": [
+          [
+            0,
+            0
+          ],
+          [
+            0.09,
+            0.0045,
+            "out"
+          ],
+          [
+            0.26,
+            -0.0516,
+            "out"
+          ],
+          [
+            0.46,
+            0.0045,
+            "in"
+          ],
+          [
+            0.59,
+            0,
+            "out"
+          ]
+        ],
+        "body.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.09,
+            1.1,
+            "out"
+          ],
+          [
+            0.17,
+            0.92,
+            "out"
+          ],
+          [
+            0.37,
+            1.12,
+            "in"
+          ],
+          [
+            0.53,
+            1,
+            "out"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            1
+          ],
+          [
+            0.09,
+            0.88,
+            "out"
+          ],
+          [
+            0.17,
+            1.08,
+            "out"
+          ],
+          [
+            0.37,
+            0.86,
+            "in"
+          ],
+          [
+            0.53,
+            1,
+            "out"
+          ]
+        ],
+        "body.rot": [
+          [
+            0,
+            0
+          ],
+          [
+            0.17,
+            6,
+            "out"
+          ],
+          [
+            0.5,
+            0,
+            "inOut"
+          ]
+        ],
+        "hat.y": [
+          [
+            0.17,
+            0
+          ],
+          [
+            0.31,
+            -0.0179,
+            "out"
+          ],
+          [
+            0.49,
+            0,
+            "in"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.31,
+            0
+          ],
+          [
+            0.45,
+            7,
+            "out"
+          ],
+          [
+            0.65,
+            -3,
+            "inOut"
+          ],
+          [
+            0.81,
+            0,
+            "inOut"
+          ]
+        ],
+        "shadow.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.17,
+            0.7,
+            "out"
+          ],
+          [
+            0.37,
+            1.12,
+            "in"
+          ],
+          [
+            0.55,
+            1,
+            "out"
+          ]
+        ]
+      },
+      "previewSeconds": 2.2,
+      "next": {
+        "default": "idle",
+        "ifNextStep": "tip"
+      }
+    },
+    {
+      "id": "celebrate",
+      "label": "Celebrate",
+      "type": "oneShot",
+      "duration": 2.4,
+      "trigger": "Recipe complete.",
+      "eyes": {
+        "set": "happy",
+        "blink": false
+      },
+      "glyph": "sparkle",
+      "glyphBurst": 4,
+      "glyphAt": 0.8,
+      "bubble": true,
+      "bubbleTextDefault": "You did it!",
+      "tracks": {
+        "body.y": [
+          [
+            0,
+            0
+          ],
+          [
+            0.12,
+            0.0067,
+            "out"
+          ],
+          [
+            0.45,
+            -0.1233,
+            "out"
+          ],
+          [
+            0.8,
+            0.0067,
+            "in"
+          ],
+          [
+            0.95,
+            0,
+            "out"
+          ]
+        ],
+        "body.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            1.12,
+            "out"
+          ],
+          [
+            0.25,
+            0.9,
+            "out"
+          ],
+          [
+            0.8,
+            1.14,
+            "in"
+          ],
+          [
+            1.0,
+            1,
+            "out"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            0.86,
+            "out"
+          ],
+          [
+            0.25,
+            1.1,
+            "out"
+          ],
+          [
+            0.8,
+            0.86,
+            "in"
+          ],
+          [
+            1.0,
+            1,
+            "out"
+          ]
+        ],
+        "body.rot": [
+          [
+            0.2,
+            0
+          ],
+          [
+            0.75,
+            -360,
+            "inOut"
+          ]
+        ],
+        "hat.y": [
+          [
+            0.75,
+            0
+          ],
+          [
+            0.92,
+            -0.0336,
+            "out"
+          ],
+          [
+            1.12,
+            0,
+            "in"
+          ]
+        ],
+        "hat.rot": [
+          [
+            0.92,
+            0
+          ],
+          [
+            1.06,
+            -9,
+            "out"
+          ],
+          [
+            1.24,
+            6,
+            "inOut"
+          ],
+          [
+            1.42,
+            -3,
+            "inOut"
+          ],
+          [
+            1.58,
+            0,
+            "inOut"
+          ]
+        ],
+        "shadow.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.45,
+            0.55,
+            "out"
+          ],
+          [
+            0.8,
+            1.15,
+            "in"
+          ],
+          [
+            1.0,
+            1,
+            "out"
+          ]
+        ],
+        "shadow.opacity": [
+          [
+            0,
+            1
+          ],
+          [
+            0.45,
+            0.45,
+            "out"
+          ],
+          [
+            0.8,
+            1,
+            "in"
+          ]
+        ]
+      },
+      "previewSeconds": 3.0,
+      "next": {
+        "default": "idle"
+      }
+    },
+    {
+      "id": "dismiss",
+      "label": "Go to sleep",
+      "type": "oneShot",
+      "duration": 0.45,
+      "trigger": "User dismisses Kiko or auto-sleep after inactivity.",
+      "eyes": {
+        "set": "sleepy",
+        "blink": false
+      },
+      "glyph": null,
+      "bubble": false,
+      "tracks": {
+        "body.sx": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            1.1,
+            "out"
+          ],
+          [
+            0.45,
+            0.35,
+            "in"
+          ]
+        ],
+        "body.sy": [
+          [
+            0,
+            1
+          ],
+          [
+            0.12,
+            0.9,
+            "out"
+          ],
+          [
+            0.45,
+            0.35,
+            "in"
+          ]
+        ],
+        "body.opacity": [
+          [
+            0.2,
+            1
+          ],
+          [
+            0.45,
+            0,
+            "in"
+          ]
+        ],
+        "shadow.opacity": [
+          [
+            0,
+            1
+          ],
+          [
+            0.45,
+            0,
+            "in"
+          ]
+        ]
+      },
+      "previewSeconds": 1.2,
+      "next": {
+        "default": "dormant"
+      }
+    }
+  ],
+  "transitions": {
+    "loopBlendSeconds": 0.18,
+    "eyeSwitch": "at blend midpoint, with a 0.06 s blink-close/open to hide the swap",
+    "glyphExitSeconds": 0.15,
+    "bubbleKeepsOpenBetween": [
+      "tip",
+      "lookAt",
+      "careful",
+      "unsure"
+    ],
+    "nonInterruptible": [
+      "activate",
+      "stepDone",
+      "celebrate",
+      "dismiss"
+    ],
+    "safetyOverride": {
+      "state": "careful",
+      "mayInterrupt": [
+        "stepDone",
+        "celebrate",
+        "idle",
+        "tip",
+        "lookAt",
+        "unsure",
+        "thinking",
+        "listening"
+      ]
+    },
+    "allowed": {
+      "dormant": [
+        "activate"
+      ],
+      "activate": [
+        "idle",
+        "tip"
+      ],
+      "idle": [
+        "listening",
+        "thinking",
+        "tip",
+        "careful",
+        "dismiss",
+        "celebrate"
+      ],
+      "listening": [
+        "thinking",
+        "idle",
+        "careful"
+      ],
+      "thinking": [
+        "tip",
+        "unsure",
+        "careful"
+      ],
+      "tip": [
+        "lookAt",
+        "careful",
+        "unsure",
+        "stepDone",
+        "idle"
+      ],
+      "lookAt": [
+        "tip",
+        "careful",
+        "unsure",
+        "stepDone"
+      ],
+      "careful": [
+        "tip",
+        "lookAt",
+        "idle"
+      ],
+      "unsure": [
+        "listening",
+        "tip",
+        "careful"
+      ],
+      "stepDone": [
+        "tip",
+        "idle",
+        "celebrate",
+        "careful"
+      ],
+      "celebrate": [
+        "idle",
+        "careful"
+      ],
+      "dismiss": [
+        "dormant"
+      ]
+    }
+  }
+}
