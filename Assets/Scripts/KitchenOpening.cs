@@ -4,6 +4,9 @@ using UnityEngine.InputSystem.XR;
 using UnityEngine.InputSystem.Controls;
 using UnityEngine.UI;
 using UnityEngine.XR;
+#if UNITY_EDITOR
+using UnityEngine.XR.OpenXR;
+#endif
 
 public sealed class KitchenOpening
 {
@@ -12,13 +15,13 @@ public sealed class KitchenOpening
     public const string OliveOilAmount = "1 tbsp olive oil";
     public const string ParmesanAmount = "40 g Parmesan";
 
-    private enum Page { Recipes, Scan, Cooking }
+    private enum Page { Recipes, ScanReady, Scanning, ScanComplete, Cooking }
 
     private static readonly (string Title, string Time, string Summary, string Ingredients, string Method)[] Recipes =
     {
-        (LemonTitle, "20 min  ·  2 servings", "Bright lemon, silky spaghetti, and Parmesan.",
+        ("Lemon pasta", "20 min  ·  2 servings", "A bright, silky weeknight pasta.",
             SpaghettiAmount + "\n1 lemon\n" + OliveOilAmount + "\n" + ParmesanAmount + "\nSalt and pepper",
-            "1. Boil the spaghetti in salted water.\n2. Zest and juice the lemon.\n3. Toss with oil, lemon, and a splash of pasta water.\n4. Finish with Parmesan and pepper."),
+            "1. Boil pasta in salted water.\n2. Zest and juice the lemon.\n3. Toss pasta with oil, lemon and a splash of pasta water.\n4. Finish with Parmesan and pepper."),
         ("Avocado toast", "10 min  ·  2 servings", "Creamy avocado on crisp sourdough.",
             "2 slices sourdough\n1 ripe avocado\n½ lemon\nChili flakes\nSalt",
             "1. Toast the bread.\n2. Mash the avocado with lemon.\n3. Spread on the toast.\n4. Finish with salt and chili flakes."),
@@ -30,17 +33,28 @@ public sealed class KitchenOpening
     private readonly RectTransform rect;
     private readonly RectTransform recipePage;
     private readonly RectTransform toolsPage;
-    private readonly RectTransform backdrop;
+    private readonly RectTransform browserBrand;
+    private readonly RectTransform browserSteps;
+    private readonly RectTransform scanRecipe;
+    private readonly RectTransform scanInventory;
+    private readonly RectTransform scanFooter;
+    private readonly RectTransform scanAction;
+    private readonly RectTransform scanDetails;
+    private readonly Text scanRecipeTitle;
+    private readonly Text scanRecipeTime;
     private readonly Image previous;
     private readonly Image next;
     private readonly Image select;
     private readonly Image back;
+    private readonly Image beginScan;
     private readonly Image start;
+    private readonly Image scanTrack;
+    private readonly Image scanFill;
     private readonly Image pointer;
     private readonly Text selectLabel;
     private readonly Text title;
     private readonly Text subtitle;
-    private readonly Text summary;
+    private readonly Image[] recipeIndicators;
     private readonly Text ingredients;
     private readonly Text method;
     private readonly Text progress;
@@ -48,7 +62,7 @@ public sealed class KitchenOpening
     private readonly Text scanInstructions;
     private readonly Text scanProgress;
     private readonly KikoCardMascot guide;
-    private readonly Text[] toolLabels;
+    private readonly Text[] toolStatuses;
     private readonly Image[] toolRows;
     private readonly Transform[] tools;
     private readonly Font regular;
@@ -64,8 +78,9 @@ public sealed class KitchenOpening
     private int selected;
     private int currentTool;
     private float scanTargetStartedAt;
+    private const float DisplayDistance = 0.94f;
+    private float browserScale;
     private Vector3 browserPosition;
-    private Vector3 scanPosition;
     private int discovered;
     private bool leftTriggerWasHeld;
     private bool rightTriggerWasHeld;
@@ -74,9 +89,16 @@ public sealed class KitchenOpening
 
     public Canvas Display { get; }
     public bool IsActive => page != Page.Cooking;
-    public bool IsScanningKitchen => page == Page.Scan;
-    private bool ScanComplete => discovered == tools.Length;
-    public Transform ToolTarget => IsScanningKitchen && !ScanComplete ? tools[currentTool] : null;
+    public bool IsScanningKitchen => page == Page.Scanning;
+    public Transform ToolTarget => IsScanningKitchen ? tools[currentTool] : null;
+
+    private Image PrimaryAction => page switch
+    {
+        Page.Recipes => select,
+        Page.ScanReady => beginScan,
+        Page.ScanComplete => start,
+        _ => null
+    };
 
     public KitchenOpening(Transform parent, Font fallback, Sprite shape, Material material, Transform[] tools)
     {
@@ -100,53 +122,103 @@ public sealed class KitchenOpening
         Display.renderMode = RenderMode.WorldSpace;
         Display.sortingOrder = 20;
         rect = (RectTransform)host.transform;
-        rect.sizeDelta = new Vector2(920f, 650f);
+        rect.sizeDelta = new Vector2(1500f, 945f);
         host.SetActive(false);
 
-        backdrop = MakeImage(rect, "Opening backdrop", Vector2.zero, new Vector2(782, 572), glass).rectTransform;
-        var headerMascot = new GameObject("Kiko welcome", typeof(RectTransform), typeof(KikoCardMascot));
-        Place((RectTransform)headerMascot.transform, rect, new Vector2(-322, 225), new Vector2(80, 80));
-        headerMascot.transform.localScale = Vector3.one * 0.55f;
-        guide = headerMascot.GetComponent<KikoCardMascot>();
-        guide.Initialize(material, regular);
-        MakeText(rect, "Kitchen title", "Cooking with Kiko", new Vector2(-130, 243), new Vector2(310, 36), 28, true);
-
         recipePage = Group("Recipe browser", rect);
-        MakeImage(recipePage, "Recipe heading background", new Vector2(0, 145), new Vector2(702, 134), lavender);
-        title = MakeText(recipePage, "Recipe title", "", new Vector2(0, 174), new Vector2(636, 78), 39, true);
-        title.verticalOverflow = VerticalWrapMode.Overflow;
-        subtitle = MakeText(recipePage, "Recipe time and portions", "", new Vector2(0, 132), new Vector2(636, 28), 22, true);
-        summary = MakeText(recipePage, "Recipe description", "", new Vector2(0, 103), new Vector2(636, 26), 20);
-        MakeText(recipePage, "Ingredients heading", "Ingredients", new Vector2(-189, 53), new Vector2(302, 31), 24, true);
-        MakeText(recipePage, "Method heading", "Method", new Vector2(161, 53), new Vector2(372, 31), 24, true);
-        ingredients = MakeText(recipePage, "Ingredients", "", new Vector2(-189, -51), new Vector2(302, 158), 23,
+        browserBrand = Group("Opening brand", recipePage);
+        MakeText(browserBrand, "Wordmark", "kiko.", new Vector2(55, 0), new Vector2(110, 76), 43, true);
+        browserSteps = MakeText(recipePage, "Opening steps", "01  Recipes    /    02  Scan", Vector2.zero,
+            new Vector2(320, 36), 22, true, TextAnchor.MiddleRight).rectTransform;
+
+        Color recipeSurface = glass;
+        recipeSurface.a = 1f;
+        MakeImage(recipePage, "Recipe surface", new Vector2(0, -9), new Vector2(810, 746), recipeSurface);
+        MakeText(recipePage, "Recipe collection", "MY RECIPES   /   UPLOADED", new Vector2(0, 331),
+            new Vector2(740, 27), 19, true);
+        MakeImage(recipePage, "Recipe heading background", new Vector2(0, 234), new Vector2(740, 126), lavender);
+        title = MakeText(recipePage, "Recipe title", "", new Vector2(0, 254), new Vector2(688, 68), 52, true);
+        subtitle = MakeText(recipePage, "Recipe details", "", new Vector2(0, 209), new Vector2(688, 32), 22, true);
+        MakeText(recipePage, "Ingredients heading", "INGREDIENTS", new Vector2(-222, 135), new Vector2(296, 29), 21, true);
+        MakeText(recipePage, "Method heading", "METHOD", new Vector2(171, 135), new Vector2(398, 29), 21, true);
+        Color divider = ink;
+        divider.a = 0.19f;
+        MakeImage(recipePage, "Column divider", new Vector2(-58, -18), new Vector2(2, 312), divider);
+        ingredients = MakeText(recipePage, "Ingredients", "", new Vector2(-222, -38), new Vector2(296, 286), 26,
             alignment: TextAnchor.UpperLeft);
-        method = MakeText(recipePage, "Method", "", new Vector2(161, -51), new Vector2(372, 158), 23,
+        method = MakeText(recipePage, "Method", "", new Vector2(171, -38), new Vector2(398, 286), 24,
             alignment: TextAnchor.UpperLeft);
-        previous = Button(recipePage, "Previous recipe", "‹", new Vector2(-320, -197), new Vector2(62, 58), false, 34);
-        next = Button(recipePage, "Next recipe", "›", new Vector2(320, -197), new Vector2(62, 58), false, 34);
-        select = Button(recipePage, "Select recipe", "Select recipe", new Vector2(0, -197), new Vector2(360, 58), true, 24);
+        previous = Button(recipePage, "Previous recipe", "‹", new Vector2(-468, -3), new Vector2(80, 80), false, 48);
+        next = Button(recipePage, "Next recipe", "›", new Vector2(468, -3), new Vector2(80, 80), false, 48);
+        select = Button(recipePage, "Select recipe", "Select recipe  →", new Vector2(0, -306), new Vector2(740, 75), true, 30);
         selectLabel = select.GetComponentInChildren<Text>();
-        progress = MakeText(recipePage, "Recipe number", "", new Vector2(0, -246), new Vector2(244, 28), 17, true,
-            TextAnchor.MiddleCenter);
+        progress = MakeText(recipePage, "Recipe number", "", new Vector2(-232, -224), new Vector2(276, 32), 22);
+        recipeIndicators = new Image[Recipes.Length];
+        for (int i = 0; i < recipeIndicators.Length; i++)
+        {
+            float x = (i - (recipeIndicators.Length - 1) * 0.5f) * 28f;
+            recipeIndicators[i] = MakeImage(recipePage, $"Recipe indicator {i + 1}", new Vector2(x, -224),
+                new Vector2(14, 14), lavender);
+        }
+        MakeText(recipePage, "Browse instructions", "Use the arrows to browse", new Vector2(0, -416),
+            new Vector2(540, 32), 21, true, TextAnchor.MiddleCenter).color = Color.white;
 
         toolsPage = Group("Kitchen scan", rect);
-        scanTitle = MakeText(toolsPage, "Scan heading", "", new Vector2(-72, 167), new Vector2(546, 56), 39, true);
-        scanInstructions = MakeText(toolsPage, "Scan instructions", "", new Vector2(0, 111), new Vector2(690, 40), 22);
-        scanProgress = MakeText(toolsPage, "Detected tool count", "", new Vector2(268, 167), new Vector2(152, 32), 20, true,
-            TextAnchor.MiddleRight);
+        scanRecipe = Group("Selected recipe", toolsPage);
+        MakeImage(scanRecipe, "Selected recipe surface", Vector2.zero, new Vector2(330, 200), recipeSurface);
+        MakeText(scanRecipe, "Selected recipe heading", "SELECTED RECIPE", new Vector2(0, 66),
+            new Vector2(286, 30), 18, true);
+        scanRecipeTitle = MakeText(scanRecipe, "Selected recipe title", "", new Vector2(0, 28),
+            new Vector2(286, 54), 36, true);
+        scanRecipeTime = MakeText(scanRecipe, "Selected recipe details", "", new Vector2(0, -13),
+            new Vector2(286, 33), 21);
+        back = Button(scanRecipe, "Back to recipes", "‹  Back to recipes", new Vector2(0, -58),
+            new Vector2(286, 48), false, 22);
+
+        scanInventory = Group("Kitchen inventory", toolsPage);
+        MakeImage(scanInventory, "Inventory surface", Vector2.zero, new Vector2(352, 384), recipeSurface);
+        MakeText(scanInventory, "Inventory heading", "Kitchen inventory", new Vector2(-26, 150),
+            new Vector2(264, 54), 29, true);
+        MakeText(scanInventory, "Inventory description", "MATCHED TO YOUR RECIPE", new Vector2(0, 106),
+            new Vector2(308, 29), 16, true);
+        scanProgress = MakeText(scanInventory, "Detected tool count", "", new Vector2(0, 68),
+            new Vector2(308, 40), 22, true);
+
+        var mascot = new GameObject("Kiko scanning guide", typeof(RectTransform), typeof(KikoCardMascot));
+        Place((RectTransform)mascot.transform, scanInventory, new Vector2(132, 150), new Vector2(76, 76));
+        mascot.transform.localScale = Vector3.one * 0.55f;
+        guide = mascot.GetComponent<KikoCardMascot>();
+        guide.Initialize(material, regular);
+
         string[] toolNames = { "Pot", "Sink faucet", "Stovetop", "Measuring cup" };
-        toolLabels = new Text[toolNames.Length];
+        toolStatuses = new Text[toolNames.Length];
         toolRows = new Image[toolNames.Length];
         for (int i = 0; i < toolNames.Length; i++)
         {
-            Vector2 position = new Vector2(i % 2 == 0 ? -177f : 177f, 56f - i / 2 * 55f);
-            toolRows[i] = MakeImage(toolsPage, toolNames[i] + " row", position, new Vector2(336, 44), Color.white);
-            toolLabels[i] = MakeText(toolsPage, toolNames[i], toolNames[i], position,
-                new Vector2(300, 36), 23, true);
+            Vector2 position = new Vector2(0, 18f - i * 53f);
+            toolRows[i] = MakeImage(scanInventory, toolNames[i] + " row", position, new Vector2(308, 45), Color.white);
+            MakeText(toolRows[i].rectTransform, toolNames[i], toolNames[i], new Vector2(-54, 0),
+                new Vector2(175, 34), 21, true);
+            toolStatuses[i] = MakeText(toolRows[i].rectTransform, "Detection status", "", new Vector2(92, 0),
+                new Vector2(95, 32), 17, true, TextAnchor.MiddleRight);
         }
-        back = Button(toolsPage, "Back to recipes", "‹  Back to recipes", new Vector2(-202, -62), new Vector2(277, 58), false, 22);
-        start = Button(toolsPage, "Start cooking", "Start cooking", new Vector2(142, -62), new Vector2(395, 58), true, 24);
+
+        scanFooter = MakeImage(toolsPage, "Scan status surface", new Vector2(0, -379),
+            new Vector2(1050, 120), recipeSurface).rectTransform;
+        scanDetails = Group("Scan instructions", scanFooter);
+        scanTitle = MakeText(scanDetails, "Scan heading", "", new Vector2(0, 20), new Vector2(480, 50), 32, true);
+        scanInstructions = MakeText(scanDetails, "Scan instructions", "", new Vector2(0, -24),
+            new Vector2(480, 52), 21);
+        scanAction = Group("Scan actions", scanFooter);
+        beginScan = Button(scanAction, "Start kitchen scan", "Start kitchen scan", Vector2.zero,
+            new Vector2(270, 66), true, 24);
+        start = Button(scanAction, "Start cooking", "Start cooking  →", Vector2.zero,
+            new Vector2(270, 66), true, 24);
+        scanTrack = MakeImage(scanAction, "Scan progress track", Vector2.zero, new Vector2(270, 14), lavender);
+        scanFill = MakeImage(scanTrack.rectTransform, "Scan progress", Vector2.zero, new Vector2(270, 14), navy);
+        scanFill.rectTransform.anchorMin = Vector2.zero;
+        scanFill.rectTransform.anchorMax = Vector2.one;
+        scanFill.rectTransform.offsetMin = scanFill.rectTransform.offsetMax = Vector2.zero;
 
         pointer = MakeImage(rect, "Opening pointer", Vector2.zero, new Vector2(11, 11), Color.white);
         pointer.enabled = false;
@@ -157,26 +229,40 @@ public sealed class KitchenOpening
     public void AttachTo(Camera camera)
     {
         rect.SetParent(camera.transform, false);
-        const float distance = 0.94f;
-        Vector3 right = camera.ViewportToWorldPoint(new Vector3(0.88f, 0.5f, distance));
-        Vector3 top = camera.ViewportToWorldPoint(new Vector3(0.5f, 0.86f, distance));
-        float scale = Mathf.Min(0.0010f, 2f * camera.transform.InverseTransformPoint(right).x / rect.rect.width,
-            2f * camera.transform.InverseTransformPoint(top).y / rect.rect.height);
         float upperEdge = camera.transform.InverseTransformPoint(
-            camera.ViewportToWorldPoint(new Vector3(0.5f, 0.96f, distance))).y;
-        float height = Mathf.Min(0.34f, upperEdge - 286f * scale);
-        browserPosition = new Vector3(0f, height, distance);
-        scanPosition = new Vector3(0f, Mathf.Min(0.50f, upperEdge - 286f * scale), distance);
-        rect.localPosition = IsScanningKitchen ? scanPosition : browserPosition;
+            camera.ViewportToWorldPoint(new Vector3(0.5f, 0.96f, DisplayDistance))).y;
+
+        float sideEdge = camera.transform.InverseTransformPoint(
+            camera.ViewportToWorldPoint(new Vector3(0.96f, 0.5f, DisplayDistance))).x;
+        browserScale = Mathf.Min(upperEdge / 442f, sideEdge / 523f);
+        browserPosition = new Vector3(0f, 0f, DisplayDistance);
+        float headerEdge = Mathf.Min(705f, sideEdge / browserScale);
+#if UNITY_EDITOR
+        // Frame the recipe browser within the simulator's cropped single-eye mirror.
+        if (OpenXRRuntime.name == "Meta XR Simulator")
+        {
+            browserPosition.x = 195f * browserScale;
+            browserScale *= 1.28f;
+            headerEdge = 525f;
+        }
+#endif
+        browserBrand.anchoredPosition = new Vector2(-headerEdge, 419);
+        browserSteps.anchoredPosition = new Vector2(headerEdge - 160f, 419);
+        scanRecipe.anchoredPosition = new Vector2(165f - headerEdge, 338);
+        scanInventory.anchoredPosition = new Vector2(headerEdge - 176f, 246);
+        scanFooter.sizeDelta = new Vector2(2f * headerEdge, 120);
+        scanDetails.anchoredPosition = new Vector2(262f - headerEdge, 0);
+        scanAction.anchoredPosition = new Vector2(headerEdge - 157f, 0);
         rect.localRotation = Quaternion.identity;
-        rect.localScale = Vector3.one * scale;
+        rect.localPosition = browserPosition;
+        rect.localScale = Vector3.one * browserScale;
         Display.worldCamera = camera;
     }
 
     public void UpdateInput(Camera camera, OVRCameraRig rig)
     {
         pointer.enabled = false;
-        if (IsScanningKitchen && !ScanComplete)
+        if (IsScanningKitchen)
             UpdateScan(camera);
 
         Image hovered = null;
@@ -219,7 +305,7 @@ public sealed class KitchenOpening
 
         bool primary = IsPrimaryHeld(left, OVRInput.RawButton.X) || IsPrimaryHeld(right, OVRInput.RawButton.A);
         if (primary && !primaryWasHeld)
-            clicked = page == Page.Recipes ? select : ScanComplete ? start : null;
+            clicked = PrimaryAction;
         primaryWasHeld = primary;
 
         Keyboard keyboard = Keyboard.current;
@@ -230,8 +316,8 @@ public sealed class KitchenOpening
             if (page == Page.Recipes && keyboard.rightArrowKey.wasPressedThisFrame)
                 clicked = next;
             if (keyboard.enterKey.wasPressedThisFrame)
-                clicked = page == Page.Recipes ? select : ScanComplete ? start : null;
-            if (page == Page.Scan && keyboard.escapeKey.wasPressedThisFrame)
+                clicked = PrimaryAction;
+            if (page != Page.Recipes && keyboard.escapeKey.wasPressedThisFrame)
                 clicked = back;
         }
 
@@ -244,6 +330,7 @@ public sealed class KitchenOpening
         else
         {
             back.color = hovered == back ? lavender : Color.white;
+            beginScan.color = hovered == beginScan ? royal : navy;
             start.color = hovered == start ? royal : navy;
         }
         Activate(clicked);
@@ -305,11 +392,12 @@ public sealed class KitchenOpening
             return selected == 0 && Hit(select, point) ? select : null;
         }
         if (Hit(back, point)) return back;
-        return ScanComplete && Hit(start, point) ? start : null;
+        Image action = PrimaryAction;
+        return action != null && Hit(action, point) ? action : null;
     }
 
-    private static bool Hit(Image button, Vector2 point) =>
-        button.rectTransform.rect.Contains(point - button.rectTransform.anchoredPosition);
+    private bool Hit(Image button, Vector2 point) =>
+        button.rectTransform.rect.Contains(button.rectTransform.InverseTransformPoint(rect.TransformPoint(point)));
 
     private void Activate(Image button)
     {
@@ -320,29 +408,32 @@ public sealed class KitchenOpening
         }
         else if (button == select && selected == 0)
         {
-            page = Page.Scan;
+            page = Page.ScanReady;
             recipePage.gameObject.SetActive(false);
             toolsPage.gameObject.SetActive(true);
-            backdrop.anchoredPosition = new Vector2(0f, 94f);
-            backdrop.sizeDelta = new Vector2(782f, 384f);
-            rect.localPosition = scanPosition;
+            var recipe = Recipes[selected];
+            scanRecipeTitle.text = recipe.Title;
+            scanRecipeTime.text = recipe.Time;
+            guide.ShowCue(KikoCue.Tip, Vector2.zero);
+            UpdateScanDisplay();
+        }
+        else if (button == beginScan && page == Page.ScanReady)
+        {
+            page = Page.Scanning;
             currentTool = 0;
             discovered = 0;
             scanTargetStartedAt = Time.unscaledTime;
             guide.ShowCue(KikoCue.Thinking, Vector2.zero);
             UpdateScanDisplay();
+            UpdateScanProgress(0f);
         }
         else if (button == back)
         {
             page = Page.Recipes;
             toolsPage.gameObject.SetActive(false);
             recipePage.gameObject.SetActive(true);
-            backdrop.anchoredPosition = Vector2.zero;
-            backdrop.sizeDelta = new Vector2(782f, 572f);
-            rect.localPosition = browserPosition;
-            guide.ShowCue(KikoCue.Tip, Vector2.zero);
         }
-        else if (button == start && ScanComplete)
+        else if (button == start && page == Page.ScanComplete)
         {
             page = Page.Cooking;
         }
@@ -352,12 +443,13 @@ public sealed class KitchenOpening
     {
         var recipe = Recipes[selected];
         title.text = recipe.Title;
-        subtitle.text = recipe.Time;
-        summary.text = recipe.Summary;
+        subtitle.text = $"{recipe.Time}  ·  {recipe.Summary}";
         ingredients.text = recipe.Ingredients;
         method.text = recipe.Method;
-        progress.text = $"{selected + 1} / {Recipes.Length}";
-        selectLabel.text = selected == 0 ? "Select recipe" : "Preview only";
+        progress.text = $"Recipe {selected + 1} of {Recipes.Length}";
+        for (int i = 0; i < recipeIndicators.Length; i++)
+            recipeIndicators[i].color = i == selected ? navy : lavender;
+        selectLabel.text = selected == 0 ? "Select recipe  →" : "Preview only";
         selectLabel.color = selected == 0 ? Color.white : ink;
     }
 
@@ -366,12 +458,18 @@ public sealed class KitchenOpening
         float elapsed = Time.unscaledTime - scanTargetStartedAt;
         Vector3 target = camera.WorldToViewportPoint(tools[currentTool].position);
         bool withinScan = target.z > 0f && target.x > 0.06f && target.x < 0.94f && target.y > 0.06f && target.y < 0.94f;
-        if (elapsed < 2.8f && !(elapsed >= 1.35f && withinScan))
+        const float maxScanTime = 2.8f;
+        if (elapsed < maxScanTime && !(elapsed >= 1.35f && withinScan))
+        {
+            float fraction = (discovered + Mathf.Clamp01(elapsed / maxScanTime)) / tools.Length;
+            UpdateScanProgress(fraction);
             return;
+        }
 
         discovered++;
-        if (ScanComplete)
+        if (discovered == tools.Length)
         {
+            page = Page.ScanComplete;
             guide.ShowCue(KikoCue.Tip, Vector2.zero);
             guide.ReactToCompletion();
         }
@@ -385,22 +483,33 @@ public sealed class KitchenOpening
 
     private void UpdateScanDisplay()
     {
-        scanTitle.text = ScanComplete ? "Kitchen mapped" : "Kiko is scanning";
-        scanInstructions.text = ScanComplete ? "Kiko found the tools for lemon spaghetti."
-            : "Slowly pan left and right so Kiko can find your kitchen tools.";
-        scanProgress.text = $"{discovered} / {tools.Length} found";
-        start.gameObject.SetActive(ScanComplete);
+        bool ready = page == Page.ScanReady;
+        bool complete = page == Page.ScanComplete;
+        scanInventory.gameObject.SetActive(!ready);
+        beginScan.gameObject.SetActive(ready);
+        scanTrack.gameObject.SetActive(IsScanningKitchen);
+        start.gameObject.SetActive(complete);
+        scanTitle.text = ready ? "Scan your kitchen" : complete ? "Kitchen mapped" : "Scanning your kitchen…";
+        if (ready)
+            scanInstructions.text = $"Kiko will look for the tools for {Recipes[selected].Title}.";
+        else if (complete)
+            scanInstructions.text = "Kiko found the tools you need.";
+        scanProgress.text = $"{discovered} / {tools.Length} tools found";
         for (int i = 0; i < toolRows.Length; i++)
         {
-            bool mapped = i < discovered;
-            bool finding = !ScanComplete && i == currentTool;
-            toolRows[i].color = finding ? lavender : Color.white;
-            toolLabels[i].color = mapped || finding ? navy : ink;
-            if (mapped && !toolLabels[i].text.StartsWith("✓ "))
-                toolLabels[i].text = "✓ " + toolLabels[i].text;
-            else if (!mapped && toolLabels[i].text.StartsWith("✓ "))
-                toolLabels[i].text = toolLabels[i].text.Substring(2);
+            bool found = i < discovered;
+            bool finding = IsScanningKitchen && i == currentTool;
+            toolRows[i].color = finding ? lavender : found ? Color.Lerp(Color.white, lavender, 0.28f) : Color.white;
+            toolStatuses[i].text = found ? "✓ Found" : finding ? "Scanning" : "Waiting";
         }
+    }
+
+    private void UpdateScanProgress(float fraction)
+    {
+        int percent = Mathf.FloorToInt(fraction * 100f);
+        scanInstructions.text = $"{percent}%  ·  Slowly pan left and right.";
+        scanFill.rectTransform.anchorMax = new Vector2(fraction, 1f);
+        scanFill.enabled = percent > 0;
     }
 
     private RectTransform Group(string name, RectTransform parent)
