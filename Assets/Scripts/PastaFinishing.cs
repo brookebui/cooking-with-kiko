@@ -60,6 +60,7 @@ public sealed class PastaFinishing
     private Vector3 pourStart;
     private Quaternion pourRotation;
     private bool potWasHeld;
+    private bool needsDrainRetry;
     private bool gripWasHeld;
     private bool reachingWithTongs;
     private bool tossing;
@@ -210,7 +211,7 @@ public sealed class PastaFinishing
                 }
                 break;
             case Stage.SaveWater:
-                Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.");
+                Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.", cue: KikoCue.LookHere);
                 if (pressed)
                 {
                     potStart = pot.position;
@@ -237,7 +238,7 @@ public sealed class PastaFinishing
                 break;
             case Stage.TossFeedback:
                 TechniqueTip(bowlRest, "Check the coating", "Look for a light, even coating on the strands.",
-                    Mathf.Clamp01((2.35f - time) / HopDuration));
+                    Mathf.Clamp01((2.35f - time) / HopDuration), cue: KikoCue.Unsure);
                 if (time >= 2.35f)
                 {
                     recipe.ShowCookingStep(7);
@@ -253,7 +254,7 @@ public sealed class PastaFinishing
     private void JuiceLemon()
     {
         Tip(juiceBowl, "Juice the lemon", "Cut the lemon in half. Squeeze both halves into a bowl and pick out any seeds.",
-            Mathf.Clamp01(time / 0.55f));
+            Mathf.Clamp01(time / 0.55f), KikoCue.Careful);
         const float locateKnife = 0.65f;
         if (time < locateKnife)
         {
@@ -336,16 +337,23 @@ public sealed class PastaFinishing
             }
 
             pot.SetPositionAndRotation(potStart, potRotation);
+            needsDrainRetry = true;
             filling.SetPotGrabLocked(false);
         }
 
         if (held && !potWasHeld)
+        {
             time = 0f;
+            needsDrainRetry = false;
+        }
         potWasHeld = held;
         if (!held)
         {
             recipe.HighlightTool(pot);
-            Tip(pot, "Drain the spaghetti", "Take the pot by its handles and carry it to the colander in the sink.");
+            Tip(pot, "Drain the spaghetti", needsDrainRetry
+                ? "Is the colander in reach? Bring the pot a little closer to the sink."
+                : "Take the pot by its handles and carry it to the colander in the sink.",
+                cue: needsDrainRetry ? KikoCue.Unsure : KikoCue.LookHere);
             return;
         }
 
@@ -353,7 +361,7 @@ public sealed class PastaFinishing
         TechniqueTip(colanderRest, "Drain the spaghetti", overColander
             ? "Set the pot down by the colander."
             : "Bring the pot over the colander. Keep your face back from the steam.",
-            Mathf.Clamp01(time / HopDuration));
+            Mathf.Clamp01(time / HopDuration), cue: KikoCue.Careful);
     }
 
     private void DrainPasta()
@@ -362,7 +370,7 @@ public sealed class PastaFinishing
         float hop = 1f - Mathf.Clamp01((time - 3.71f) / HopDuration);
         TechniqueTip(colanderRest, "Drain the spaghetti",
             "Pour slowly into the colander and keep your face back from the steam.", hop,
-            lean * 0.48f, -13f * lean);
+            lean * 0.48f, -13f * lean, KikoCue.Careful);
 
         Vector3 sink = colanderRest + new Vector3(0f, 0.22f, -0.10f);
         float align = Ease(time, 0f, 0.64f);
@@ -550,7 +558,7 @@ public sealed class PastaFinishing
         float hop = Mathf.Clamp01(time / HopDuration) - Mathf.Clamp01((time - 4.3f) / HopDuration);
         TechniqueTip(bowlRest, "Grate the Parmesan",
             "Steady the grater. Slide the Parmesan down the fine holes with light pressure. " +
-            "Stop before your fingers get close to the grater.", hop, stroke, -6f * stroke);
+            "Stop before your fingers get close to the grater.", hop, stroke, -6f * stroke, KikoCue.Careful);
 
         float cheese = Ease(time, 0.42f, 0.48f) - Ease(time, 2.89f, 0.57f);
         grater.SetPositionAndRotation(Arc(graterRest, bowlRest + new Vector3(0f, 0.13f, 0f), cheese, 0.05f),
@@ -583,14 +591,14 @@ public sealed class PastaFinishing
         Enter(Stage.Served);
     }
 
-    private void TechniqueTip(Vector3 anchor, string title, string detail, float hop, float stroke = 0f, float tilt = 0f)
+    private void TechniqueTip(Vector3 anchor, string title, string detail, float hop, float stroke = 0f, float tilt = 0f, KikoCue cue = KikoCue.Tip)
     {
         recipe.ShowPrepTip(station.transform, anchor - station.transform.position + Vector3.up * 0.305f,
-            title, detail, hop, stroke, hop >= 0.99f, tilt);
+            title, detail, hop, stroke, hop >= 0.99f, tilt, cue);
     }
 
-    private void Tip(Transform anchor, string title, string detail, float hop = -1f) =>
-        recipe.ShowPrepTip(anchor, new Vector3(0f, 0.27f, 0f), title, detail, hop);
+    private void Tip(Transform anchor, string title, string detail, float hop = -1f, KikoCue cue = KikoCue.Tip) =>
+        recipe.ShowPrepTip(anchor, new Vector3(0f, 0.27f, 0f), title, detail, hop, cue: cue);
 
     private void HideTip() => recipe.ShowPrepTip(null, Vector3.zero, "", "");
 

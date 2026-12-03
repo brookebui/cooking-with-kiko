@@ -3,6 +3,8 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
+public enum KikoCue { Tip, LookHere, Careful, Unsure }
+
 public sealed class KikoCardMascot : MonoBehaviour
 {
     private const float Height = 74f;
@@ -66,6 +68,20 @@ public sealed class KikoCardMascot : MonoBehaviour
             Enter(recipeState);
     }
 
+    public void ShowCue(KikoCue cue)
+    {
+        string id = cue switch
+        {
+            KikoCue.LookHere => "lookAt",
+            KikoCue.Careful => "careful",
+            KikoCue.Unsure => "unsure",
+            _ => "tip"
+        };
+        recipeState = id;
+        if (state == null || (string)state["id"] != id)
+            Enter(id);
+    }
+
     public void ReactToCompletion() => Enter("stepDone");
 
     private void Enter(string id)
@@ -126,7 +142,8 @@ public sealed class KikoCardMascot : MonoBehaviour
         }
 
         string mark = (string)state["glyph"];
-        string reaction = elapsed < ((float?)state["glyphAt"] ?? 0f) ? "" : mark == "check" ? "✓" : mark == "exclaim" ? "!" : "";
+        string reaction = elapsed < ((float?)state["glyphAt"] ?? 0f) ? "" : mark == "check" ? "✓" : mark == "exclaim" ? "!" :
+            mark == "question" ? "?" : mark == "arrow" ? "↓" : "";
         if (glyph.text != reaction)
             glyph.text = reaction;
     }

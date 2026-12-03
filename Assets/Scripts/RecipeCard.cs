@@ -74,11 +74,19 @@ public sealed class RecipeCard : MonoBehaviour
     private Canvas prepTip;
     private OVROverlayCanvas prepOverlay;
     private Text prepHeading;
+    private Image prepChip;
+    private Text prepChipLabel;
+    private Color tipNavy;
+    private Color tipWarning;
+    private Color tipQuestion;
+    private Color tipInk;
+    private KikoCardMascot stationMascot;
     private Text prepInstructions;
     private RectTransform zestDemo;
     private RectTransform tipBubble;
     private CanvasGroup tipOpacity;
     private float tipOpenedAt;
+    private float tipTextChangedAt;
     private int step;
     private bool wasTriggerHeld;
     private bool waterRequested;
@@ -100,6 +108,7 @@ public sealed class RecipeCard : MonoBehaviour
         public float Stroke;
         public bool ShowBubble;
         public float Tilt;
+        public KikoCue Cue;
     }
 
     private const float CardScale = 0.00072f;
@@ -394,7 +403,7 @@ public sealed class RecipeCard : MonoBehaviour
     }
 
     public void ShowPrepTip(Transform fixture, Vector3 offset, string heading, string instructions,
-        float hop = -1f, float stroke = 0f, bool showBubble = true, float tilt = 0f)
+        float hop = -1f, float stroke = 0f, bool showBubble = true, float tilt = 0f, KikoCue cue = KikoCue.Tip)
     {
         pendingTip = new TipRequest
         {
@@ -405,7 +414,8 @@ public sealed class RecipeCard : MonoBehaviour
             Hop = hop,
             Stroke = stroke,
             ShowBubble = showBubble,
-            Tilt = tilt
+            Tilt = tilt,
+            Cue = cue
         };
     }
 
@@ -433,7 +443,7 @@ public sealed class RecipeCard : MonoBehaviour
         tipWithinViewDepth = fixture != null && target.z > 0.24f &&
             target.x > inset && target.x < 1f - inset && target.y > inset && target.y < 1f - inset;
         bool jumping = tipWithinViewDepth && hop >= 0f;
-        mascot.gameObject.SetActive(!jumping);
+        mascot.gameObject.SetActive(!tipWithinViewDepth);
         if (!tipWithinViewDepth)
         {
             if (prepTip != null)
@@ -448,24 +458,30 @@ public sealed class RecipeCard : MonoBehaviour
             prepTip = PrepareStationCanvas(null, "Kiko at the station", fixture, Vector3.zero);
             var rect = (RectTransform)prepTip.transform;
             rect.SetParent(transform, false);
-            rect.sizeDelta = new Vector2(440, 256);
+            rect.sizeDelta = new Vector2(490, 290);
             var tokens = KikoCardMascot.ReadData("kiko-tokens");
             Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
             glass.a = 0.94f;
-            CreateTipBubble(rect, KikoCardMascot.ColorFrom(tokens, "lavenderLight"), glass,
-                KikoCardMascot.ColorFrom(tokens, "ink"));
+            tipInk = KikoCardMascot.ColorFrom(tokens, "ink");
+            tipNavy = KikoCardMascot.ColorFrom(tokens, "navy");
+            tipWarning = KikoCardMascot.ColorFrom(tokens, "warning");
+            tipQuestion = KikoCardMascot.ColorFrom(tokens, "lavender");
+            CreateTipBubble(rect, glass);
             var guide = new GameObject("Kiko demonstrates the technique", typeof(RectTransform), typeof(KikoCardMascot));
             zestDemo = (RectTransform)guide.transform;
             Place(zestDemo, new Vector2(0f, 48f), new Vector2(70f, 70f), rect);
-            guide.GetComponent<KikoCardMascot>().Initialize(overlayMaterial, font);
+            stationMascot = guide.GetComponent<KikoCardMascot>();
+            stationMascot.Initialize(overlayMaterial, font);
         }
 
         prepTip.transform.SetPositionAndRotation(destination, StationAngle);
         prepTip.transform.localScale = Vector3.one * TipScale;
+        Vector2 kikoPosition = new Vector2(-114f, 59f - 14f * stroke);
+        zestDemo.localScale = Vector3.one * 0.62f;
         if (jumping)
         {
             float progress = Mathf.SmoothStep(0f, 1f, hop);
-            Vector3 stationMascot = destination + StationAngle * Vector3.up * (TipScale * (56f - 18f * stroke));
+            Vector3 stationMascot = destination + StationAngle * ((Vector3)kikoPosition * TipScale);
             Vector3 screen = view.WorldToViewportPoint(mascot.transform.position);
             screen.z = Mathf.Max(0.4f, view.WorldToViewportPoint(stationMascot).z);
             Vector3 start = view.ViewportToWorldPoint(screen);
@@ -476,8 +492,8 @@ public sealed class RecipeCard : MonoBehaviour
         }
 
         RenderTipBubble(tip);
-        zestDemo.gameObject.SetActive(jumping);
-        zestDemo.anchoredPosition = new Vector2(0f, 56f - 18f * stroke);
+        stationMascot.ShowCue(tip.Cue);
+        zestDemo.anchoredPosition = kikoPosition;
         zestDemo.localRotation = Quaternion.Euler(0f, 0f, tip.Tilt);
         SetStatusVisible(prepTip, ref prepOverlay, true);
     }
@@ -533,53 +549,80 @@ public sealed class RecipeCard : MonoBehaviour
         toolOutline.enabled = true;
     }
 
-    private void CreateTipBubble(RectTransform parent, Color lavender, Color glass, Color ink)
+    private void CreateTipBubble(RectTransform parent, Color glass)
     {
         tipBubble = (RectTransform)new GameObject("Technique tip", typeof(RectTransform), typeof(CanvasGroup)).transform;
-        Place(tipBubble, new Vector2(0f, 32f), Vector2.zero, parent);
+        Place(tipBubble, new Vector2(-114f, 30f), Vector2.zero, parent);
         tipOpacity = tipBubble.GetComponent<CanvasGroup>();
-        Image edge = Shape("Tip edge", new Vector2(0f, -64f), new Vector2(344f, 128f), lavender, tipBubble);
-        edge.material = overlayMaterial;
-        Image background = Shape("Tip bubble", new Vector2(0f, -64f), new Vector2(340f, 124f), glass, tipBubble);
+        Color shadow = tipInk;
+        shadow.a = 0.18f;
+        Shape("Tip shadow", new Vector2(119f, -83f), new Vector2(350f, 149f), shadow, tipBubble).material = overlayMaterial;
+        Image tail = Shape("Bubble tail", new Vector2(0f, -1f), new Vector2(17f, 17f), glass, tipBubble);
+        tail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
+        tail.material = overlayMaterial;
+        Shape("Tip edge", new Vector2(114f, -75f), new Vector2(350f, 150f),
+            new Color(1f, 1f, 1f, 0.95f), tipBubble).material = overlayMaterial;
+        Image background = Shape("Tip glass", new Vector2(114f, -75f), new Vector2(346f, 146f), glass, tipBubble);
         background.material = overlayMaterial;
-        prepHeading = Label("Tip heading", "", new Vector2(0f, 39f), new Vector2(310f, 25f), 21,
-            ink, TextAnchor.MiddleLeft, background.rectTransform);
-        prepInstructions = Label("Tip instructions", "", new Vector2(0f, -14f), new Vector2(310f, 80f), 17,
-            ink, TextAnchor.UpperLeft, background.rectTransform);
-        prepHeading.material = prepInstructions.material = overlayMaterial;
+        prepChip = Shape("Tip cue chip", new Vector2(-108f, 49f), new Vector2(102f, 25f), tipNavy, background.rectTransform);
+        prepChip.material = overlayMaterial;
+        prepChipLabel = Label("Cue", "", Vector2.zero, new Vector2(102f, 24f), 15,
+            Color.white, TextAnchor.MiddleCenter, prepChip.rectTransform);
+        prepHeading = Label("Tip heading", "", new Vector2(0f, 21f), new Vector2(310f, 28f), 21,
+            tipInk, TextAnchor.MiddleLeft, background.rectTransform);
+        prepInstructions = Label("Tip instructions", "", new Vector2(0f, -32f), new Vector2(310f, 74f), 17,
+            tipInk, TextAnchor.UpperLeft, background.rectTransform);
+        prepInstructions.fontStyle = FontStyle.Bold;
+        prepChipLabel.material = prepHeading.material = prepInstructions.material = overlayMaterial;
         tipBubble.gameObject.SetActive(false);
     }
 
     private void RenderTipBubble(TipRequest tip)
     {
-        bool showBubble = tip.Fixture != null && tip.ShowBubble;
-        if (!showBubble)
+        if (!tip.ShowBubble)
         {
             tipBubble.gameObject.SetActive(false);
             return;
         }
 
-        if (prepHeading.text != tip.Heading)
+        (string label, Color color) = tip.Cue switch
+        {
+            KikoCue.LookHere => ("↓ Look here", tipNavy),
+            KikoCue.Careful => ("! Careful", tipWarning),
+            KikoCue.Unsure => ("? Check", tipQuestion),
+            _ => ("✦ Tip", tipNavy)
+        };
+        prepChip.color = color;
+        prepChipLabel.color = tip.Cue == KikoCue.Careful || tip.Cue == KikoCue.Unsure ? tipInk : Color.white;
+        if (prepChipLabel.text != label)
+            prepChipLabel.text = label;
+
+        float now = Time.unscaledTime;
+        bool opening = !tipBubble.gameObject.activeSelf;
+        if (opening)
+            tipOpenedAt = now;
+        if (prepHeading.text != tip.Heading || prepInstructions.text != tip.Instructions)
+        {
             prepHeading.text = tip.Heading;
-        if (prepInstructions.text != tip.Instructions)
-        {
             prepInstructions.text = tip.Instructions;
-            tipOpenedAt = Time.unscaledTime;
+            tipTextChangedAt = opening ? now - 0.2f : now;
         }
-        if (showBubble && !tipBubble.gameObject.activeSelf)
-            tipOpenedAt = Time.unscaledTime;
-        tipBubble.gameObject.SetActive(showBubble);
-        if (showBubble)
-        {
-            // Damped spring from the design system. The origin is the bubble's tail.
-            float time = Time.unscaledTime - tipOpenedAt;
-            const float decay = 5.5f;
-            const float frequency = 11.39f;
-            float spring = 1f - Mathf.Exp(-decay * time) *
-                (Mathf.Cos(frequency * time) + decay / frequency * Mathf.Sin(frequency * time));
-            tipBubble.localScale = Vector3.one * (0.4f + 0.6f * spring);
-            tipOpacity.alpha = Mathf.Clamp01(time / 0.17f);
-        }
+        tipBubble.gameObject.SetActive(true);
+
+        float time = now - tipOpenedAt;
+        float springTime = Mathf.Max(0f, time - 0.15f);
+        const float decay = 5.5f;
+        const float frequency = 11.39f;
+        float spring = 1f - Mathf.Exp(-decay * springTime) *
+            (Mathf.Cos(frequency * springTime) + decay / frequency * Mathf.Sin(frequency * springTime));
+        tipBubble.localScale = Vector3.one * (0.4f + 0.6f * spring);
+        tipOpacity.alpha = Mathf.Clamp01(springTime / 0.17f);
+        tipBubble.anchoredPosition = new Vector2(-114f, 30f + 3f * Mathf.Sin(time * 2f * Mathf.PI / 2.6f));
+        float reveal = Mathf.Clamp01((now - tipTextChangedAt) / 0.20f);
+        Color textColor = tipInk;
+        textColor.a = Mathf.Lerp(0.35f, 1f, reveal);
+        prepHeading.color = prepInstructions.color = textColor;
+        prepInstructions.rectTransform.anchoredPosition = new Vector2(0f, -36f + 4f * reveal);
     }
 
     private Image CreateStatusPanel(string name, Canvas stationCanvas, out Text status, out Text value)
