@@ -3,7 +3,7 @@ using Newtonsoft.Json.Linq;
 using UnityEngine;
 using UnityEngine.UI;
 
-public enum KikoCue { Tip, LookHere, Careful, Unsure }
+public enum KikoCue { Tip, LookHere, Careful, Unsure, Thinking }
 
 public sealed class KikoCardMascot : MonoBehaviour
 {
@@ -80,6 +80,7 @@ public sealed class KikoCardMascot : MonoBehaviour
             KikoCue.LookHere => "lookAt",
             KikoCue.Careful => "careful",
             KikoCue.Unsure => "unsure",
+            KikoCue.Thinking => "thinking",
             _ => "tip"
         };
         recipeState = id;
@@ -114,7 +115,7 @@ public sealed class KikoCardMascot : MonoBehaviour
         bool looking = (string)state["id"] == "lookAt";
         float facing = looking && lookDirection.x < 0f ? -1f : 1f;
         body.anchoredPosition = new Vector2(Sample("body.x", 0f) * facing, -Sample("body.y", 0f) - bob) * Height;
-        body.localRotation = Quaternion.Euler(0f, 0f, Sample("body.rot", 0f) * facing + sway);
+        body.localRotation = Quaternion.Euler(0f, 0f, Sample("body.rot", (float?)state["rest"]?["rot"] ?? 0f) * facing + sway);
         body.localScale = new Vector3(Sample("body.sx", 1f) * (1f - breathe * 0.5f),
             Sample("body.sy", 1f) * (1f + breathe), 1f);
         JToken follow = data["defaults"]["hatFollowThrough"];
@@ -143,6 +144,9 @@ public sealed class KikoCardMascot : MonoBehaviour
             if (looking)
                 offset = new Vector2(Mathf.Abs(offset.x) * lookDirection.x * Sample("eyes.x", 0f),
                     Mathf.Abs(offset.y) * lookDirection.y * Sample("eyes.y", 0f));
+            JToken drift = eyeSettings["drift"];
+            if (drift != null)
+                offset.x += Wave(drift, "amp", elapsed);
             eye.rectTransform.anchoredPosition = eyeCenters[i] + offset * Height;
             float blinkTime = elapsed - blinkAt - i * (float)blink["eyeOffsetSeconds"];
             float blinkScale = !canBlink || blinkTime < 0f ? 1f :
@@ -154,10 +158,17 @@ public sealed class KikoCardMascot : MonoBehaviour
 
         string mark = (string)state["glyph"];
         string reaction = elapsed < ((float?)state["glyphAt"] ?? 0f) ? "" : mark == "check" ? "✓" : mark == "exclaim" ? "!" :
-            mark == "question" ? "?" : "";
+            mark == "question" ? "?" : mark == "ellipsis" ? ThinkingDots() : "";
         if (glyph.text != reaction)
             glyph.text = reaction;
         UpdateLookArrow(looking && mark == "arrow", facing);
+    }
+
+    private string ThinkingDots()
+    {
+        float period = (float)data["glyphs"]["ellipsis"]["motion"]["period"];
+        int dots = 1 + Mathf.FloorToInt(Mathf.Repeat(elapsed, period) * 3f / period);
+        return dots == 1 ? "·" : dots == 2 ? "··" : "···";
     }
 
     private void UpdateLookArrow(bool visible, float facing)

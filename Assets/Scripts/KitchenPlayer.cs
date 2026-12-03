@@ -21,6 +21,10 @@ public sealed class KitchenPlayer : MonoBehaviour, IAxis2D
     [SerializeField] private float simulatorStartEyeHeight = 1.78f;
 
     private OVRCameraRig rig;
+    private RecipeCard recipe;
+    private bool wasScanning;
+    private float scanYawOrigin;
+    private float scanYaw;
     private Vector3 previousSimulatedHeadPosition;
     private bool hasSimulatedHeadPosition;
 
@@ -32,6 +36,7 @@ public sealed class KitchenPlayer : MonoBehaviour, IAxis2D
         slide.InjectAxis2D(this);
 #if UNITY_EDITOR
         rig = GetComponentInChildren<OVRCameraRig>();
+        recipe = GetComponent<RecipeCard>();
 #endif
     }
 
@@ -76,6 +81,16 @@ public sealed class KitchenPlayer : MonoBehaviour, IAxis2D
 
         previousSimulatedHeadPosition = eyePosition;
         hasSimulatedHeadPosition = true;
+
+        bool scanning = recipe != null && recipe.IsScanningKitchen;
+        if (scanning && !wasScanning)
+            scanYawOrigin = eyeRotation.eulerAngles.y - scanYaw;
+        if (scanning)
+            scanYaw = Mathf.Clamp(Mathf.DeltaAngle(scanYawOrigin, eyeRotation.eulerAngles.y), -45f, 45f);
+        else
+            scanYaw = Mathf.MoveTowards(scanYaw, 0f, Time.unscaledDeltaTime * 100f);
+        wasScanning = scanning;
+
         FrameSimulatorView(eyePosition, eyeRotation);
     }
 
@@ -101,9 +116,9 @@ public sealed class KitchenPlayer : MonoBehaviour, IAxis2D
 
     private void FrameSimulatorView(Vector3 eyePosition, Quaternion eyeRotation)
     {
-        // Cancel simulated head translation and rotation so only the player root can move the view.
+        // Keep the cooking stance fixed and allow limited left/right panning during the scan.
         Transform trackingSpace = rig.trackingSpace;
-        Quaternion startRotation = Quaternion.Euler(simulatorLookDown, 0f, 0f);
+        Quaternion startRotation = Quaternion.Euler(simulatorLookDown, scanYaw, 0f);
         trackingSpace.localRotation = startRotation * Quaternion.Inverse(eyeRotation);
         trackingSpace.localPosition = Vector3.up * simulatorStartEyeHeight -
                                       trackingSpace.localRotation * eyePosition;

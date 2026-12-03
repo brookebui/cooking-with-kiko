@@ -61,6 +61,7 @@ public sealed class RecipeCard : MonoBehaviour
     private float flipElapsed;
 
     public bool IsOpening => opening != null && opening.IsActive;
+    public bool IsScanningKitchen => opening != null && opening.IsScanningKitchen;
     public bool IsFillStep => !IsOpening && step == 0;
     public bool IsCookingSection => step >= 1 && step <= 3;
     private bool pastaReady;
