@@ -15,7 +15,7 @@ public sealed class RecipeCard : MonoBehaviour
         ("Boil the water", "Set the pot on the stove. Salt the water and bring it to a rolling boil."),
         ("Add the spaghetti", "Add 200 g spaghetti to the boiling water."),
         ("Cook the spaghetti", "Cook until the spaghetti is tender with a firm bite."),
-        ("Prep the lemon", "Lightly grate the yellow peel. Lift and turn between strokes, then juice the lemon."),
+        ("Prep the lemon", "Zest and juice 1 lemon."),
         ("Save pasta water", "Scoop out a little cooking water before draining the spaghetti."),
         ("Toss the spaghetti", "Toss with 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water."),
         ("Finish and serve", "Finish with 40 g grated parmesan and black pepper.")
@@ -138,7 +138,7 @@ public sealed class RecipeCard : MonoBehaviour
         canvas.sortingOrder = 20;
         canvas.enabled = false;
         panel = (RectTransform)container.transform;
-        panel.sizeDelta = new Vector2(356, 338);
+        panel.sizeDelta = new Vector2(356, 426);
 
         stack = new RectTransform[2];
         stack[1] = Shape("Back card", new Vector2(18, 22), new Vector2(290, 150),
@@ -458,7 +458,7 @@ public sealed class RecipeCard : MonoBehaviour
             prepTip = PrepareStationCanvas(null, "Kiko at the station", fixture, Vector3.zero);
             var rect = (RectTransform)prepTip.transform;
             rect.SetParent(transform, false);
-            rect.sizeDelta = new Vector2(490, 290);
+            rect.sizeDelta = new Vector2(490, 610);
             var tokens = KikoCardMascot.ReadData("kiko-tokens");
             Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
             glass.a = 0.94f;
@@ -552,17 +552,17 @@ public sealed class RecipeCard : MonoBehaviour
     private void CreateTipBubble(RectTransform parent, Color glass)
     {
         tipBubble = (RectTransform)new GameObject("Technique tip", typeof(RectTransform), typeof(CanvasGroup)).transform;
-        Place(tipBubble, new Vector2(-114f, 30f), Vector2.zero, parent);
+        Place(tipBubble, new Vector2(-114f, 112f), Vector2.zero, parent);
         tipOpacity = tipBubble.GetComponent<CanvasGroup>();
         Color shadow = tipInk;
         shadow.a = 0.18f;
-        Shape("Tip shadow", new Vector2(119f, -83f), new Vector2(350f, 149f), shadow, tipBubble).material = overlayMaterial;
-        Image tail = Shape("Bubble tail", new Vector2(0f, -1f), new Vector2(17f, 17f), glass, tipBubble);
+        Shape("Tip shadow", new Vector2(119f, 67f), new Vector2(350f, 149f), shadow, tipBubble).material = overlayMaterial;
+        Image tail = Shape("Bubble tail", new Vector2(0f, 1f), new Vector2(17f, 17f), glass, tipBubble);
         tail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         tail.material = overlayMaterial;
-        Shape("Tip edge", new Vector2(114f, -75f), new Vector2(350f, 150f),
+        Shape("Tip edge", new Vector2(114f, 75f), new Vector2(350f, 150f),
             new Color(1f, 1f, 1f, 0.95f), tipBubble).material = overlayMaterial;
-        Image background = Shape("Tip glass", new Vector2(114f, -75f), new Vector2(346f, 146f), glass, tipBubble);
+        Image background = Shape("Tip glass", new Vector2(114f, 75f), new Vector2(346f, 146f), glass, tipBubble);
         background.material = overlayMaterial;
         prepChip = Shape("Tip cue chip", new Vector2(-108f, 49f), new Vector2(102f, 25f), tipNavy, background.rectTransform);
         prepChip.material = overlayMaterial;
@@ -617,7 +617,7 @@ public sealed class RecipeCard : MonoBehaviour
             (Mathf.Cos(frequency * springTime) + decay / frequency * Mathf.Sin(frequency * springTime));
         tipBubble.localScale = Vector3.one * (0.4f + 0.6f * spring);
         tipOpacity.alpha = Mathf.Clamp01(springTime / 0.17f);
-        tipBubble.anchoredPosition = new Vector2(-114f, 30f + 3f * Mathf.Sin(time * 2f * Mathf.PI / 2.6f));
+        tipBubble.anchoredPosition = new Vector2(-114f, 112f + 3f * Mathf.Sin(time * 2f * Mathf.PI / 2.6f));
         float reveal = Mathf.Clamp01((now - tipTextChangedAt) / 0.20f);
         Color textColor = tipInk;
         textColor.a = Mathf.Lerp(0.35f, 1f, reveal);

@@ -211,7 +211,7 @@ public sealed class PastaFinishing
                 }
                 break;
             case Stage.SaveWater:
-                Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.", cue: KikoCue.LookHere);
+                Tip(cup, "Keep the cloudy water", "That cloudiness is starch. A splash helps the sauce cling to the spaghetti.", cue: KikoCue.LookHere);
                 if (pressed)
                 {
                     potStart = pot.position;
@@ -253,8 +253,8 @@ public sealed class PastaFinishing
 
     private void JuiceLemon()
     {
-        Tip(juiceBowl, "Juice the lemon", "Cut the lemon in half. Squeeze both halves into a bowl and pick out any seeds.",
-            Mathf.Clamp01(time / 0.55f), KikoCue.Careful);
+        Tip(juiceBowl, "Catch the seeds", "Squeeze the cut lemon over a bowl so you can pick out the seeds.",
+            Mathf.Clamp01(time / 0.55f));
         const float locateKnife = 0.65f;
         if (time < locateKnife)
         {
@@ -302,7 +302,6 @@ public sealed class PastaFinishing
 
     private void ScoopPastaWater()
     {
-        Tip(cup, "Save pasta water", "Scoop out a little cooking water before draining.");
         Vector3 scoop = potStart + new Vector3(0f, 0.11f, -0.035f);
         float dip = Ease(time, 0f, 0.85f) - Ease(time, 1.05f, 0.72f);
         cup.position = Arc(cupRest, scoop, dip, 0.18f);
@@ -361,7 +360,7 @@ public sealed class PastaFinishing
         TechniqueTip(colanderRest, "Drain the spaghetti", overColander
             ? "Set the pot down by the colander."
             : "Bring the pot over the colander. Keep your face back from the steam.",
-            Mathf.Clamp01(time / HopDuration), cue: KikoCue.Careful);
+            Mathf.Clamp01(time / HopDuration), cue: KikoCue.LookHere);
     }
 
     private void DrainPasta()
@@ -369,7 +368,7 @@ public sealed class PastaFinishing
         float lean = Ease(time, 0.64f, 0.44f) - Ease(time, 1.70f, 0.38f);
         float hop = 1f - Mathf.Clamp01((time - 3.71f) / HopDuration);
         TechniqueTip(colanderRest, "Drain the spaghetti",
-            "Pour slowly into the colander and keep your face back from the steam.", hop,
+            "Pour slowly and keep your face back from the steam.", hop,
             lean * 0.48f, -13f * lean, KikoCue.Careful);
 
         Vector3 sink = colanderRest + new Vector3(0f, 0.22f, -0.10f);
@@ -411,7 +410,6 @@ public sealed class PastaFinishing
 
     private void DressPasta()
     {
-        Tip(bowl, "Dress the spaghetti", "Add 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water.");
         const float oilStarts = 0.65f;
         const float juiceStarts = 2.77f;
         const float waterStarts = 4.89f;
@@ -456,7 +454,7 @@ public sealed class PastaFinishing
             recipe.HighlightTool(tongs);
         float approach = Ease(time, 0.63f, 0.48f);
         float fold = Mathf.Clamp01((time - 1.14f) / 1.25f);
-        TechniqueTip(bowlRest, "Toss the spaghetti", TossTechnique,
+        TechniqueTip(bowlRest, "Lift and fold", TossTechnique,
             Mathf.Clamp01(time / HopDuration), -0.82f * Mathf.Sin(Mathf.PI * fold));
         if (time < 1.14f)
             ReachWithTongs(approach);
@@ -490,9 +488,11 @@ public sealed class PastaFinishing
         if (!reachingWithTongs && !tossing)
             recipe.HighlightTool(tongs);
         float fold = tossing ? Mathf.Clamp01(time / 1.05f) : 0f;
-        TechniqueTip(bowlRest, "Toss the spaghetti",
-            "Lift a small bundle with the tongs and fold it over.", 1f,
-            -0.82f * Mathf.Sin(Mathf.PI * fold));
+        if (tossing)
+            recipe.ShowPrepTip(station.transform, bowlRest - station.transform.position + Vector3.up * 0.305f,
+                "", "", 1f, -0.82f * Mathf.Sin(Mathf.PI * fold), showBubble: false);
+        else
+            TechniqueTip(bowlRest, "Try a small bundle", "Start near the bottom of the bowl and fold the strands back toward the center.", 1f);
         if (!tossing)
             return;
 
@@ -556,9 +556,9 @@ public sealed class PastaFinishing
             ? Ease(cycle, 0f, 0.42f) - Ease(cycle, 0.50f, 0.45f)
             : 0f;
         float hop = Mathf.Clamp01(time / HopDuration) - Mathf.Clamp01((time - 4.3f) / HopDuration);
-        TechniqueTip(bowlRest, "Grate the Parmesan",
+        TechniqueTip(bowlRest, "Use the fine holes",
             "Steady the grater. Slide the Parmesan down the fine holes with light pressure. " +
-            "Stop before your fingers get close to the grater.", hop, stroke, -6f * stroke, KikoCue.Careful);
+            "Stop before your fingers get close to the grater.", hop, stroke, -6f * stroke);
 
         float cheese = Ease(time, 0.42f, 0.48f) - Ease(time, 2.89f, 0.57f);
         grater.SetPositionAndRotation(Arc(graterRest, bowlRest + new Vector3(0f, 0.13f, 0f), cheese, 0.05f),

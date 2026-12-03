@@ -89,11 +89,12 @@ public sealed class IngredientPrep
         if (saltAvailable && !IsSalted)
         {
             if (!shaker.IsHeld)
+            {
                 recipe.HighlightTool(shaker.Root);
-            recipe.ShowPrepTip(shaker.Root.parent, shaker.StandOffset + new Vector3(0.025f, 0.26f, -0.035f),
-                "Salt the water", shaker.IsHeld
-                    ? "Tilt the shaker over the pot and give it a few shakes."
-                    : "Shake a little salt into the water.", cue: shaker.IsHeld ? KikoCue.Tip : KikoCue.LookHere);
+                recipe.ShowPrepTip(shaker.Root.parent, shaker.StandOffset + new Vector3(0.025f, 0.26f, -0.035f),
+                    "A little at a time", "Tilt the shaker over the pot and give it a few quick shakes.",
+                    cue: KikoCue.LookHere);
+            }
             return;
         }
 
@@ -108,7 +109,7 @@ public sealed class IngredientPrep
         {
             recipe.HighlightTool(lemon);
             recipe.ShowPrepTip(grater, new Vector3(-0.03f, 0.29f, 0f),
-                "Zest the lemon", "Watch how to zest a lemon.", cue: KikoCue.LookHere);
+                "Start with the peel", "Zest the lemon while it’s whole. It’s easier to hold that way.", cue: KikoCue.LookHere);
         }
         else if (!zestComplete)
         {
@@ -176,7 +177,7 @@ public sealed class IngredientPrep
                     Mathf.Clamp01((demonstration - returnStart) / HopTime);
         bool showingTechnique = demonstration >= HopTime + 0.15f && demonstration < returnStart;
         recipe.ShowPrepTip(grater.parent, grater.parent.TransformVector(graterRest) + new Vector3(-0.035f, 0.29f, 0f),
-            "Zest the lemon", ZestTechnique, hop, down - reset, showingTechnique);
+            "Keep the yellow, skip the pith", ZestTechnique, hop, down - reset, showingTechnique);
 
         if (demonstration >= returnStart + HopTime)
         {
