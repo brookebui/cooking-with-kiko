@@ -75,6 +75,9 @@ public sealed class RecipeCard : MonoBehaviour
     private OVROverlayCanvas prepOverlay;
     private Text prepHeading;
     private Image prepChip;
+    private RectTransform prepShadow;
+    private RectTransform prepEdge;
+    private RectTransform prepBackground;
     private Text prepChipLabel;
     private Color tipNavy;
     private Color tipWarning;
@@ -473,7 +476,7 @@ public sealed class RecipeCard : MonoBehaviour
             prepTip = PrepareStationCanvas(null, "Kiko at the station", fixture, Vector3.zero);
             var rect = (RectTransform)prepTip.transform;
             rect.SetParent(transform, false);
-            rect.sizeDelta = new Vector2(490, 610);
+            rect.sizeDelta = new Vector2(490, 680);
             var tokens = KikoCardMascot.ReadData("kiko-tokens");
             Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
             glass.a = 0.94f;
@@ -564,14 +567,19 @@ public sealed class RecipeCard : MonoBehaviour
         tipOpacity = tipBubble.GetComponent<CanvasGroup>();
         Color shadow = tipInk;
         shadow.a = 0.18f;
-        Shape("Tip shadow", new Vector2(119f, 67f), new Vector2(350f, 149f), shadow, tipBubble).material = overlayMaterial;
+        Image shadowImage = Shape("Tip shadow", new Vector2(119f, 67f), new Vector2(350f, 149f), shadow, tipBubble);
+        shadowImage.material = overlayMaterial;
+        prepShadow = shadowImage.rectTransform;
         Image tail = Shape("Bubble tail", new Vector2(0f, 1f), new Vector2(17f, 17f), glass, tipBubble);
         tail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
         tail.material = overlayMaterial;
-        Shape("Tip edge", new Vector2(114f, 75f), new Vector2(350f, 150f),
-            new Color(1f, 1f, 1f, 0.95f), tipBubble).material = overlayMaterial;
+        Image edge = Shape("Tip edge", new Vector2(114f, 75f), new Vector2(350f, 150f),
+            new Color(1f, 1f, 1f, 0.95f), tipBubble);
+        edge.material = overlayMaterial;
+        prepEdge = edge.rectTransform;
         Image background = Shape("Tip glass", new Vector2(114f, 75f), new Vector2(346f, 146f), glass, tipBubble);
         background.material = overlayMaterial;
+        prepBackground = background.rectTransform;
         prepChip = Shape("Tip cue chip", new Vector2(-108f, 49f), new Vector2(102f, 25f), tipNavy, background.rectTransform);
         prepChip.material = overlayMaterial;
         prepChipLabel = Label("Cue", "", Vector2.zero, new Vector2(102f, 24f), 15,
@@ -609,13 +617,14 @@ public sealed class RecipeCard : MonoBehaviour
         bool opening = !tipBubble.gameObject.activeSelf;
         if (opening)
             tipOpenedAt = now;
+        tipBubble.gameObject.SetActive(true);
         if (prepHeading.text != tip.Heading || prepInstructions.text != tip.Instructions)
         {
             prepHeading.text = tip.Heading;
             prepInstructions.text = tip.Instructions;
+            FitTipText();
             tipTextChangedAt = opening ? now - 0.2f : now;
         }
-        tipBubble.gameObject.SetActive(true);
 
         float time = now - tipOpenedAt;
         float springTime = Mathf.Max(0f, time - 0.15f);
@@ -631,6 +640,38 @@ public sealed class RecipeCard : MonoBehaviour
         textColor.a = Mathf.Lerp(0.35f, 1f, reveal);
         prepHeading.color = prepInstructions.color = textColor;
         prepInstructions.rectTransform.anchoredPosition = new Vector2(0f, -36f + 4f * reveal);
+    }
+
+    private void FitTipText()
+    {
+        const float baseBodyHeight = 74f;
+        const float maxBodyHeight = 100f;
+        const float lineClearance = 7f;
+
+        prepHeading.fontSize = 21;
+        while (prepHeading.fontSize > 12 && prepHeading.preferredWidth > prepHeading.rectTransform.rect.width)
+            prepHeading.fontSize--;
+
+        prepInstructions.fontSize = 17;
+        float preferredBodyHeight = Mathf.Ceil(prepInstructions.preferredHeight) + lineClearance;
+        while (prepInstructions.fontSize > 12 && preferredBodyHeight > maxBodyHeight)
+        {
+            prepInstructions.fontSize--;
+            preferredBodyHeight = Mathf.Ceil(prepInstructions.preferredHeight) + lineClearance;
+        }
+
+        float bodyHeight = Mathf.Max(baseBodyHeight, preferredBodyHeight);
+        float extra = bodyHeight - baseBodyHeight;
+        float lift = extra * 0.5f;
+        prepInstructions.rectTransform.sizeDelta = new Vector2(310f, bodyHeight);
+        prepChip.rectTransform.anchoredPosition = new Vector2(-108f, 49f + lift);
+        prepHeading.rectTransform.anchoredPosition = new Vector2(0f, 21f + lift);
+        prepShadow.sizeDelta = new Vector2(350f, 149f + extra);
+        prepShadow.anchoredPosition = new Vector2(119f, 67f + lift);
+        prepEdge.sizeDelta = new Vector2(350f, 150f + extra);
+        prepEdge.anchoredPosition = new Vector2(114f, 75f + lift);
+        prepBackground.sizeDelta = new Vector2(346f, 146f + extra);
+        prepBackground.anchoredPosition = new Vector2(114f, 75f + lift);
     }
 
     private Image CreateStatusPanel(string name, Canvas stationCanvas, out Text status, out Text value)
