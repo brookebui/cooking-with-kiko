@@ -176,7 +176,7 @@ public sealed class PotFilling : MonoBehaviour
                 return pasta;
             }
 
-            if (ingredients != null && ingredients.ReservesGrip)
+            if ((ingredients != null && ingredients.ReservesGrip) || boiling?.ReservesFinishingGrip == true)
                 return null;
 
             interactor.InjectOptionalGrabTarget(simulatorCarryTarget != null ? simulatorCarryTarget : anchor);

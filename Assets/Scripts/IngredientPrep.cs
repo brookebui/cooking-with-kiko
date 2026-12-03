@@ -38,6 +38,7 @@ public sealed class IngredientPrep
     private Vector3? shakeOrigin;
     private Vector3 lastShake;
 
+    public bool IsLemonZested => zestComplete;
     public bool ReservesGrip => zestAvailable || demonstration >= 0f;
     public bool IsSalted => shakeCount >= SaltShakes;
     public bool IsSaltingStep => saltAvailable;
@@ -89,8 +90,8 @@ public sealed class IngredientPrep
         {
             recipe.ShowPrepTip(shaker.Root.parent, shaker.StandOffset + new Vector3(0.025f, 0.26f, -0.035f),
                 "Salt the water", shaker.IsHeld
-                    ? "Tip the shaker over the pot and shake it back and forth."
-                    : "Pick up the salt shaker and shake it over the pot.");
+                    ? "Tilt the shaker over the pot and give it a few shakes."
+                    : "Shake a little salt into the water.");
             return;
         }
 
@@ -104,9 +105,9 @@ public sealed class IngredientPrep
         else if (zestAvailable)
         {
             recipe.ShowPrepTip(grater, new Vector3(-0.03f, 0.29f, 0f),
-                "Zest the lemon", "Press grip to see how Kiko zests a lemon.");
+                "Zest the lemon", "Watch how to zest a lemon.");
         }
-        else
+        else if (!zestComplete)
         {
             recipe.ShowPrepTip(null, Vector3.zero, "", "");
         }

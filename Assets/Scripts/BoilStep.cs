@@ -31,6 +31,9 @@ public sealed class BoilStep : MonoBehaviour
     private RecipeCard recipe;
     private PotFilling filling;
     private IngredientPrep ingredients;
+    private PastaFinishing finishing;
+    private bool preparingLemon;
+    public bool ReservesFinishingGrip => finishing != null && finishing.ReservesGrip;
     private LineRenderer burnerOutline;
     private Renderer knobRenderer;
     private Renderer burnerRenderer;
@@ -71,6 +74,7 @@ public sealed class BoilStep : MonoBehaviour
         boxRestRotation = pastaBox.localRotation;
         ConfigurePastaGrab();
         CreatePastaVisuals();
+        finishing = new PastaFinishing(recipe, lemon, grater, pot, waterSurface, noodles.transform, filling.FaucetOutlet);
         knobOff = heatKnob.localRotation;
         knobRenderer = heatKnob.GetComponent<Renderer>();
         burnerRenderer = burner.GetComponent<Renderer>();
@@ -83,8 +87,15 @@ public sealed class BoilStep : MonoBehaviour
     private void LateUpdate()
     {
         bool potOnBurner = filling.IsFull && IsPotOnBurner();
+        bool readyForLemon = phase == Phase.Done ||
+            (phase == Phase.CookingPasta && secondsLeft <= PastaSeconds - 32f);
         ingredients.Update(potOnBurner && phase == Phase.HeatingWater,
-            phase == Phase.CookingPasta || phase == Phase.Done, filling.IsGripHeld);
+            readyForLemon, filling.IsGripHeld);
+        if (!preparingLemon && readyForLemon)
+        {
+            preparingLemon = true;
+            recipe.ShowCookingStep(4);
+        }
         bool shouldHeat = potOnBurner && ingredients.IsSalted && phase != Phase.Done;
         if (heatOn != shouldHeat)
             SetHeat(shouldHeat);
@@ -132,11 +143,13 @@ public sealed class BoilStep : MonoBehaviour
                 {
                     phase = Phase.Done;
                     SetHeat(false);
+                    filling.SetPotGrabLocked(true);
                     recipe.FinishCookingPasta();
                 }
                 break;
         }
 
+        finishing.Update(ingredients.IsLemonZested, phase == Phase.Done, filling.IsGripHeld);
         float warmup = 1f - (secondsLeft - PastaSeconds) / PastaSeconds;
         bool showBubbles = heatOn && warmup >= 0.12f;
         if (bubbles.activeSelf != showBubbles)
@@ -147,7 +160,7 @@ public sealed class BoilStep : MonoBehaviour
         pastaOutline.enabled = phase == Phase.AddPasta && potOnBurner && !pastaHeld;
         burnerOutline.enabled = filling.IsFull && recipe.IsCookingSection && !potOnBurner && phase != Phase.Done;
         string status = GetTimerStatus(potOnBurner, pastaHeld);
-        recipe.ShowBoilTimer(recipe.IsCookingSection, status, Mathf.CeilToInt(secondsLeft));
+        recipe.ShowBoilTimer((recipe.IsCookingSection || phase == Phase.CookingPasta || phase == Phase.Done) && !finishing.HasReservedWater, status, Mathf.CeilToInt(secondsLeft));
     }
 
     private string GetTimerStatus(bool potOnBurner, bool pastaHeld)
@@ -157,13 +170,13 @@ public sealed class BoilStep : MonoBehaviour
         if (!filling.IsFull)
             return "FILL THE POT FIRST";
         if (!potOnBurner)
-            return "PLACE POT ON BLUE BURNER";
+            return "SET POT ON STOVE";
         if (!ingredients.IsSalted)
             return "SALT THE WATER";
         switch (phase)
         {
             case Phase.AddPasta:
-                return pastaHeld ? "RELEASE BOX OVER POT" : "ADD PASTA · TIMER PAUSED";
+                return pastaHeld ? "POUR IN THE SPAGHETTI" : "WATER BOILING · ADD SPAGHETTI";
             case Phase.Pouring:
                 return "ADDING PASTA";
             case Phase.CookingPasta:
@@ -246,6 +259,8 @@ public sealed class BoilStep : MonoBehaviour
             return;
 
         RestorePastaBox();
+        pastaBox.gameObject.SetActive(false);
+        finishing.SetOutServingBowl();
         phase = Phase.CookingPasta;
         filling.SetPotGrabLocked(false);
         recipe.AdvanceAfterAddingPasta();
@@ -309,6 +324,7 @@ public sealed class BoilStep : MonoBehaviour
     private void OnDestroy()
     {
         ingredients?.Dispose();
+        finishing?.Dispose();
         Destroy(noodleMaterial);
     }
 

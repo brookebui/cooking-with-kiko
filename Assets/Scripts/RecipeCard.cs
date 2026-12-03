@@ -7,11 +7,12 @@ public sealed class RecipeCard : MonoBehaviour
 {
     private static readonly (string Title, string Detail)[] Steps =
     {
-        ("Fill the pot", "Pick up the pot and fill it under the faucet."),
-        ("Boil the water", "Set the pot on the highlighted burner. Salt the water and bring it to a rolling boil."),
-        ("Add the spaghetti", "Pick up the pasta box and release it over the pot to add 200 g spaghetti."),
-        ("Cook the spaghetti", "Let the spaghetti boil until al dente. Save a splash of pasta water before draining."),
+        ("Fill the pot", "Fill the pot with 500 mL of water."),
+        ("Boil the water", "Set the pot on the stove. Salt the water and bring it to a rolling boil."),
+        ("Add the spaghetti", "Add 200 g spaghetti to the boiling water."),
+        ("Cook the spaghetti", "Cook until the spaghetti is tender with a firm bite."),
         ("Prep the lemon", "Lightly grate the yellow peel. Lift and turn between strokes, then juice the lemon."),
+        ("Save pasta water", "Scoop out a little cooking water before draining the spaghetti."),
         ("Toss the spaghetti", "Toss with 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water."),
         ("Finish and serve", "Finish with 40 g grated parmesan and black pepper.")
     };
@@ -56,6 +57,7 @@ public sealed class RecipeCard : MonoBehaviour
     public bool IsFillStep => step == 0;
     public bool IsCookingSection => step >= 1 && step <= 3;
     private bool pastaReady;
+    private bool served;
     private RectTransform[] stack;
     private Camera view;
     private OVRCameraRig rig;
@@ -284,6 +286,21 @@ public sealed class RecipeCard : MonoBehaviour
         }
     }
 
+    public void ShowCookingStep(int recipeStep)
+    {
+        if (flipTarget == recipeStep || (flipTarget < 0 && step == recipeStep))
+            return;
+        mascot.ReactToCompletion();
+        BeginFlip(recipeStep);
+    }
+
+    public void ShowServed()
+    {
+        served = true;
+        ShowStep();
+        mascot.ReactToCompletion();
+    }
+
     private void CompleteStep(int completed)
     {
         if (step != completed)
@@ -333,7 +350,7 @@ public sealed class RecipeCard : MonoBehaviour
     }
 
     public void ShowPrepTip(Transform fixture, Vector3 offset, string heading, string instructions,
-        float hop = -1f, float stroke = 0f, bool showBubble = true)
+        float hop = -1f, float stroke = 0f, bool showBubble = true, float tilt = 0f)
     {
         bool jumping = hop >= 0f && fixture != null && isActiveAndEnabled;
         mascot.gameObject.SetActive(!jumping);
@@ -372,7 +389,7 @@ public sealed class RecipeCard : MonoBehaviour
                 ink, TextAnchor.UpperLeft, background.rectTransform);
             prepHeading.material = prepInstructions.material = overlayMaterial;
 
-            var guide = new GameObject("Kiko shows the zesting motion", typeof(RectTransform), typeof(KikoCardMascot));
+            var guide = new GameObject("Kiko demonstrates the technique", typeof(RectTransform), typeof(KikoCardMascot));
             zestDemo = (RectTransform)guide.transform;
             Place(zestDemo, new Vector2(0f, 48f), new Vector2(70f, 70f), rect);
             zestDemo.localScale = Vector3.one * 0.62f;
@@ -418,6 +435,7 @@ public sealed class RecipeCard : MonoBehaviour
         }
         zestDemo.gameObject.SetActive(jumping);
         zestDemo.anchoredPosition = new Vector2(0f, 56f - 18f * stroke);
+        zestDemo.localRotation = Quaternion.Euler(0f, 0f, tilt);
         SetStatusVisible(prepTip, ref prepOverlay, true);
     }
 
@@ -481,6 +499,11 @@ public sealed class RecipeCard : MonoBehaviour
         bool finished = step == 3 && pastaReady;
         title.text = finished ? "Pasta is ready" : Steps[step].Title;
         detail.text = finished ? "Check for a firm bite. Save a splash of cooking water, then drain the spaghetti." : Steps[step].Detail;
+        if (served && step == Steps.Length - 1)
+        {
+            title.text = "Ready to serve";
+            detail.text = "Serve the lemon spaghetti warm.";
+        }
         for (int i = 0; i < stack.Length; i++)
             stack[i].gameObject.SetActive(step + i + 1 < Steps.Length);
     }
