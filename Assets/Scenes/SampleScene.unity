@@ -1281,7 +1281,7 @@ MonoBehaviour:
   overlayShader: {fileID: 4800000, guid: d2011e7cd901499b97a706ffa89c4680, type: 3}
   waterMeterCanvas: {fileID: 6100000022}
   boilTimerCanvas: {fileID: 6100000025}
-  viewOffset: {x: 0, y: 0.035, z: 0.4}
+  viewOffset: {x: 0, y: 0.34, z: 0.58}
 --- !u!1 &6200000000
 GameObject:
   m_ObjectHideFlags: 0

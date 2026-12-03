@@ -41,6 +41,7 @@ public sealed class PotFilling : MonoBehaviour
     private LineRenderer sinkOutline;
     private LineRenderer stream;
 
+    public Material GuideMaterial => guideMaterial;
     public Transform FaucetOutlet => faucetOutlet;
     public bool IsGripHeld => leftGrip?.Active == true || rightGrip?.Active == true;
     private ControllerGrip leftGrip;
@@ -132,8 +133,8 @@ public sealed class PotFilling : MonoBehaviour
         stream.enabled = filling && waterMl < CapacityMl;
         bool guide = recipe.IsFillStep && waterMl < CapacityMl;
         potOutline.enabled = guide && !held;
-        sinkOutline.enabled = guide && held;
-        recipe.ShowWaterMeter(recipe.IsFillStep, filling && waterMl < CapacityMl,
+        sinkOutline.enabled = guide && held && !filling;
+        recipe.ShowWaterMeter(!IsFull, filling,
             Mathf.FloorToInt(waterMl), CapacityMl);
     }
 

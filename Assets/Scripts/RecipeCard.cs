@@ -3,6 +3,7 @@ using UnityEngine.InputSystem;
 using UnityEngine.UI;
 using UnityEngine.XR;
 
+[DefaultExecutionOrder(100)]
 public sealed class RecipeCard : MonoBehaviour
 {
     private static readonly (string Title, string Detail)[] Steps =
@@ -27,7 +28,7 @@ public sealed class RecipeCard : MonoBehaviour
     [SerializeField] private Shader overlayShader;
     [SerializeField] private Canvas waterMeterCanvas;
     [SerializeField] private Canvas boilTimerCanvas;
-    [SerializeField] private Vector3 viewOffset = new Vector3(0f, 0.035f, 0.4f);
+    [SerializeField] private Vector3 viewOffset = new Vector3(0f, 0.34f, 0.58f);
 
     private Canvas canvas;
     private RectTransform panel;
@@ -74,6 +75,30 @@ public sealed class RecipeCard : MonoBehaviour
     private float tipOpenedAt;
     private int step;
     private bool wasTriggerHeld;
+    private bool waterRequested;
+    private bool boilRequested;
+    private bool tipWithinViewDepth;
+    private TipRequest pendingTip;
+    private Transform requestedTool;
+    private Transform highlightedTool;
+    private Renderer[] toolRenderers;
+    private LineRenderer toolOutline;
+
+    private struct TipRequest
+    {
+        public Transform Fixture;
+        public Vector3 Offset;
+        public string Heading;
+        public string Instructions;
+        public float Hop;
+        public float Stroke;
+        public bool ShowBubble;
+        public float Tilt;
+    }
+
+    private const float CardScale = 0.00072f;
+    private const float TipScale = 0.00118f;
+    private static readonly Quaternion StationAngle = Quaternion.Euler(14f, 0f, 0f);
 
     private void Awake()
     {
@@ -98,7 +123,7 @@ public sealed class RecipeCard : MonoBehaviour
         canvas.sortingOrder = 20;
         canvas.enabled = false;
         panel = (RectTransform)container.transform;
-        panel.sizeDelta = new Vector2(328, 1500);
+        panel.sizeDelta = new Vector2(356, 338);
 
         stack = new RectTransform[2];
         stack[1] = Shape("Back card", new Vector2(18, 22), new Vector2(290, 150),
@@ -106,14 +131,14 @@ public sealed class RecipeCard : MonoBehaviour
         stack[0] = Shape("Next card", new Vector2(10, 13), new Vector2(304, 158),
             lavender).rectTransform;
         stepFace = new GameObject("Recipe step face", typeof(RectTransform)).GetComponent<RectTransform>();
-        Place(stepFace, Vector2.zero, panel.sizeDelta);
+        Place(stepFace, Vector2.zero, new Vector2(356, 338));
         Shape("Card edge", new Vector2(0, 5), new Vector2(320, 174), new Color32(255, 255, 255, 232)).fillCenter = false;
         Shape("Active card", new Vector2(0, 5), new Vector2(317, 171), glass);
 
-        Label("Recipe", "LEMON SPAGHETTI", new Vector2(-65, 63), new Vector2(150, 23), 15, ink, TextAnchor.MiddleLeft);
-        progress = Label("Step number", "", new Vector2(94, 63), new Vector2(96, 23), 15, ink, TextAnchor.MiddleRight);
-        title = Label("Step title", "", new Vector2(0, 27), new Vector2(280, 40), 29, ink, TextAnchor.MiddleLeft);
-        detail = Label("Instructions", "", new Vector2(0, -33), new Vector2(280, 88), 18, ink, TextAnchor.UpperLeft);
+        Label("Recipe", "LEMON SPAGHETTI", new Vector2(-61, 63), new Vector2(158, 23), 16, ink, TextAnchor.MiddleLeft);
+        progress = Label("Step number", "", new Vector2(94, 63), new Vector2(96, 23), 16, ink, TextAnchor.MiddleRight);
+        title = Label("Step title", "", new Vector2(0, 27), new Vector2(286, 42), 31, ink, TextAnchor.MiddleLeft);
+        detail = Label("Instructions", "", new Vector2(0, -33), new Vector2(286, 88), 20, ink, TextAnchor.UpperLeft);
         int faceIndex = stepFace.GetSiblingIndex();
         while (panel.childCount > faceIndex + 1)
             panel.GetChild(faceIndex + 1).SetParent(stepFace, false);
@@ -121,25 +146,20 @@ public sealed class RecipeCard : MonoBehaviour
         previous = Shape("Previous", new Vector2(-82, -108), new Vector2(150, 44), buttonIdle);
         next = Shape("Next", new Vector2(82, -108), new Vector2(150, 44), buttonIdle);
         Label("Previous label", "‹  Previous", previous.rectTransform.anchoredPosition,
-            new Vector2(140, 44), 20, TextColor, TextAnchor.MiddleCenter);
+            new Vector2(140, 44), 22, TextColor, TextAnchor.MiddleCenter);
         Label("Next label", "Next  ›", next.rectTransform.anchoredPosition,
-            new Vector2(140, 44), 20, TextColor, TextAnchor.MiddleCenter);
+            new Vector2(140, 44), 22, TextColor, TextAnchor.MiddleCenter);
         var character = new GameObject("Kiko", typeof(RectTransform), typeof(KikoCardMascot));
         Place((RectTransform)character.transform, new Vector2(0f, 106f), new Vector2(96f, 78f));
         mascot = character.GetComponent<KikoCardMascot>();
         mascot.Initialize(overlayMaterial, font);
 
-        Vector2 recipeOffset = new Vector2(0, 550);
-        foreach (RectTransform cardElement in panel)
-            cardElement.anchoredPosition += recipeOffset;
-
         waterMeterCanvas = PrepareStationCanvas(waterMeterCanvas, "Water Meter Display",
-            GetComponent<PotFilling>().FaucetOutlet, 0.24f);
+            GetComponent<PotFilling>().FaucetOutlet, new Vector3(0f, 0.25f, 0.12f));
         boilTimerCanvas = PrepareStationCanvas(boilTimerCanvas, "Boil Timer Display",
-            GetComponent<BoilStep>().Burner, 0.30f);
+            GetComponent<BoilStep>().Burner, new Vector3(0f, 0.295f, 0f));
         waterMeter = CreateStatusPanel("Water meter", waterMeterCanvas, out waterStatus, out waterAmount);
         boilTimer = CreateStatusPanel("Boil timer", boilTimerCanvas, out boilStatus, out boilTime);
-
         pointer = Shape("Controller pointer", Vector2.zero, new Vector2(9, 9), TextColor);
         pointer.enabled = false;
         ShowStep();
@@ -147,6 +167,11 @@ public sealed class RecipeCard : MonoBehaviour
 
     private void OnDisable()
     {
+        pendingTip = default;
+        requestedTool = null;
+        if (toolOutline != null)
+            toolOutline.enabled = false;
+        tipWithinViewDepth = false;
         if (canvas != null)
             canvas.gameObject.SetActive(false);
         if (waterMeterCanvas != null)
@@ -168,9 +193,16 @@ public sealed class RecipeCard : MonoBehaviour
 
             rig = view.GetComponentInParent<OVRCameraRig>();
             panel.SetParent(view.transform, false);
-            panel.localPosition = viewOffset;
+            // Keep the whole stack, including Kiko, inside the upper edge of the view.
+            Vector3 topMargin = view.transform.InverseTransformPoint(
+                view.ViewportToWorldPoint(new Vector3(0.5f, 0.975f, viewOffset.z)));
+            Vector3 rightMargin = view.transform.InverseTransformPoint(
+                view.ViewportToWorldPoint(new Vector3(0.96f, 0.5f, viewOffset.z)));
+            float scale = Mathf.Min(CardScale, rightMargin.x * 2f / panel.rect.width);
+            panel.localPosition = new Vector3(rightMargin.x - panel.rect.width * scale * 0.5f,
+                Mathf.Min(viewOffset.y, topMargin.y - panel.rect.height * scale * 0.5f), viewOffset.z);
             panel.localRotation = Quaternion.identity;
-            panel.localScale = Vector3.one * 0.00052f;
+            panel.localScale = Vector3.one * scale;
             canvas.worldCamera = view;
             canvas.enabled = true;
         }
@@ -186,8 +218,8 @@ public sealed class RecipeCard : MonoBehaviour
             xrOverlay.maxTextureSize = 2048;
         }
 
-        if (xrOverlay != null && xrOverlay.Overlay != null)
-            xrOverlay.Overlay.noDepthBufferTesting = true;
+        KeepOverlayReadable(xrOverlay);
+        UpdateStationDisplays();
 
         bool previousHit = false;
         bool nextHit = false;
@@ -211,10 +243,10 @@ public sealed class RecipeCard : MonoBehaviour
         pointer.enabled = false;
         if (tracked && aim != null && HitCard(new Ray(aim.position, aim.forward), out Vector2 controllerPoint))
         {
-            pointer.enabled = true;
-            pointer.rectTransform.anchoredPosition = controllerPoint;
             bool previousAimed = previous.rectTransform.rect.Contains(controllerPoint - previous.rectTransform.anchoredPosition);
             bool nextAimed = next.rectTransform.rect.Contains(controllerPoint - next.rectTransform.anchoredPosition);
+            pointer.enabled = (previousAimed && step > 0) || (nextAimed && step < Steps.Length - 1);
+            pointer.rectTransform.anchoredPosition = controllerPoint;
             previousHit |= previousAimed;
             nextHit |= nextAimed;
             goBack |= previousAimed && trigger && !wasTriggerHeld;
@@ -321,13 +353,14 @@ public sealed class RecipeCard : MonoBehaviour
 
     public void ShowBoilTimer(bool visible, string status, int seconds)
     {
-        visible &= isActiveAndEnabled;
-        SetStatusVisible(boilTimerCanvas, ref boilOverlay, visible);
+        boilRequested = visible;
         if (!visible)
             return;
 
         if (boilStatus.text != status)
+        {
             boilStatus.text = status;
+        }
         if (displayedSeconds != seconds)
         {
             boilTime.text = $"{seconds / 60:00}:{seconds % 60:00}";
@@ -335,14 +368,14 @@ public sealed class RecipeCard : MonoBehaviour
         }
     }
 
-    private static Canvas PrepareStationCanvas(Canvas display, string name, Transform fixture, float height)
+    private static Canvas PrepareStationCanvas(Canvas display, string name, Transform fixture, Vector3 offset)
     {
         if (display == null)
             display = new GameObject(name, typeof(RectTransform), typeof(Canvas)).GetComponent<Canvas>();
 
         var rect = (RectTransform)display.transform;
         rect.SetParent(fixture.parent, false);
-        rect.SetPositionAndRotation(fixture.position + Vector3.up * height, fixture.parent.rotation);
+        rect.SetPositionAndRotation(fixture.position + offset, StationAngle);
         rect.localScale = Vector3.one * 0.00135f;
         rect.sizeDelta = new Vector2(268, 54);
         display.renderMode = RenderMode.WorldSpace;
@@ -352,71 +385,174 @@ public sealed class RecipeCard : MonoBehaviour
     public void ShowPrepTip(Transform fixture, Vector3 offset, string heading, string instructions,
         float hop = -1f, float stroke = 0f, bool showBubble = true, float tilt = 0f)
     {
-        bool jumping = hop >= 0f && fixture != null && isActiveAndEnabled;
+        pendingTip = new TipRequest
+        {
+            Fixture = fixture,
+            Offset = offset,
+            Heading = heading,
+            Instructions = instructions,
+            Hop = hop,
+            Stroke = stroke,
+            ShowBubble = showBubble,
+            Tilt = tilt
+        };
+    }
+
+    private void UpdateStationDisplays()
+    {
+        // Gameplay can replace or clear a tip during a step transition. Submit the final request once.
+        TipRequest tip = pendingTip;
+        pendingTip = default;
+        RenderPrepTip(tip);
+
+        SetStatusVisible(waterMeterCanvas, ref waterOverlay,
+            waterRequested && view.WorldToViewportPoint(waterMeterCanvas.transform.position).z > 0.20f);
+        SetStatusVisible(boilTimerCanvas, ref boilOverlay, boilRequested);
+        UpdateToolHighlight();
+    }
+
+    private void RenderPrepTip(TipRequest tip)
+    {
+        Transform fixture = tip.Fixture;
+        float hop = tip.Hop;
+        float stroke = tip.Stroke;
+        Vector3 destination = fixture != null ? fixture.position + tip.Offset + Vector3.forward * 0.08f : Vector3.zero;
+        Vector3 target = view.WorldToViewportPoint(destination);
+        float inset = tipWithinViewDepth ? -0.02f : 0.08f;
+        tipWithinViewDepth = fixture != null && target.z > 0.24f &&
+            target.x > inset && target.x < 1f - inset && target.y > inset && target.y < 1f - inset;
+        bool jumping = tipWithinViewDepth && hop >= 0f;
         mascot.gameObject.SetActive(!jumping);
-        bool visible = fixture != null && isActiveAndEnabled;
-        if (!visible)
+        if (!tipWithinViewDepth)
         {
             if (prepTip != null)
                 SetStatusVisible(prepTip, ref prepOverlay, false);
+            if (tipBubble != null)
+                tipBubble.gameObject.SetActive(false);
             return;
         }
 
         if (prepTip == null)
         {
-            prepTip = PrepareStationCanvas(null, "Ingredient tip", fixture, 0f);
+            prepTip = PrepareStationCanvas(null, "Kiko at the station", fixture, Vector3.zero);
             var rect = (RectTransform)prepTip.transform;
             rect.SetParent(transform, false);
-            rect.sizeDelta = new Vector2(420, 244);
+            rect.sizeDelta = new Vector2(440, 256);
             var tokens = KikoCardMascot.ReadData("kiko-tokens");
-            Color lavender = KikoCardMascot.ColorFrom(tokens, "lavenderLight");
             Color glass = KikoCardMascot.ColorFrom(tokens, "bgLight");
-            Color ink = KikoCardMascot.ColorFrom(tokens, "ink");
             glass.a = 0.94f;
-            tipBubble = (RectTransform)new GameObject("Tip opening pivot", typeof(RectTransform), typeof(CanvasGroup)).transform;
-            Place(tipBubble, new Vector2(0f, 32f), Vector2.zero, rect);
-            tipOpacity = tipBubble.GetComponent<CanvasGroup>();
-            Image tail = Shape("Bubble tail", new Vector2(0f, -4f), new Vector2(16f, 16f), glass, tipBubble);
-            tail.rectTransform.localRotation = Quaternion.Euler(0f, 0f, 45f);
-            tail.material = overlayMaterial;
-            Image edge = Shape("Tip edge", new Vector2(0f, -61f), new Vector2(344f, 122f), lavender, tipBubble);
-            edge.material = overlayMaterial;
-            Image background = Shape("Tip bubble", new Vector2(0f, -61f), new Vector2(340f, 118f), glass, tipBubble);
-            background.material = overlayMaterial;
-            prepHeading = Label("Tip heading", "", new Vector2(0f, 39f), new Vector2(310f, 25f), 19,
-                ink, TextAnchor.MiddleLeft, background.rectTransform);
-            prepInstructions = Label("Tip instructions", "", new Vector2(0f, -14f), new Vector2(310f, 76f), 15,
-                ink, TextAnchor.UpperLeft, background.rectTransform);
-            prepHeading.material = prepInstructions.material = overlayMaterial;
-
+            CreateTipBubble(rect, KikoCardMascot.ColorFrom(tokens, "lavenderLight"), glass,
+                KikoCardMascot.ColorFrom(tokens, "ink"));
             var guide = new GameObject("Kiko demonstrates the technique", typeof(RectTransform), typeof(KikoCardMascot));
             zestDemo = (RectTransform)guide.transform;
             Place(zestDemo, new Vector2(0f, 48f), new Vector2(70f, 70f), rect);
-            zestDemo.localScale = Vector3.one * 0.62f;
             guide.GetComponent<KikoCardMascot>().Initialize(overlayMaterial, font);
         }
 
-        Vector3 destination = fixture.position + offset;
-        prepTip.transform.SetPositionAndRotation(destination, Quaternion.identity);
-        prepTip.transform.localScale = Vector3.one * 0.00135f;
-        if (jumping && view != null)
+        prepTip.transform.SetPositionAndRotation(destination, StationAngle);
+        prepTip.transform.localScale = Vector3.one * TipScale;
+        if (jumping)
         {
             float progress = Mathf.SmoothStep(0f, 1f, hop);
-            Vector3 stationMascot = destination + Vector3.up * (0.00135f * (56f - 18f * stroke));
+            Vector3 stationMascot = destination + StationAngle * Vector3.up * (TipScale * (56f - 18f * stroke));
             Vector3 screen = view.WorldToViewportPoint(mascot.transform.position);
             screen.z = Mathf.Max(0.4f, view.WorldToViewportPoint(stationMascot).z);
             Vector3 start = view.ViewportToWorldPoint(screen);
             Vector3 midpoint = Vector3.Lerp(start, stationMascot, progress) +
                                Vector3.up * (0.14f * Mathf.Sin(progress * Mathf.PI));
             prepTip.transform.position += midpoint - stationMascot;
-            zestDemo.localScale = Vector3.one * Mathf.Lerp(0.52f * screen.z / 0.54f, 0.62f, progress);
+            zestDemo.localScale = Vector3.one * Mathf.Lerp(panel.localScale.x * screen.z / (viewOffset.z * TipScale), 0.62f, progress);
         }
 
-        if (prepHeading.text != heading)
-            prepHeading.text = heading;
-        if (prepInstructions.text != instructions)
+        RenderTipBubble(tip);
+        zestDemo.gameObject.SetActive(jumping);
+        zestDemo.anchoredPosition = new Vector2(0f, 56f - 18f * stroke);
+        zestDemo.localRotation = Quaternion.Euler(0f, 0f, tip.Tilt);
+        SetStatusVisible(prepTip, ref prepOverlay, true);
+    }
+
+    public void HighlightTool(Transform tool) => requestedTool = tool;
+
+    private void UpdateToolHighlight()
+    {
+        Transform tool = requestedTool;
+        requestedTool = null;
+        if (tool == null)
         {
-            prepInstructions.text = instructions;
+            if (toolOutline != null)
+                toolOutline.enabled = false;
+            return;
+        }
+
+        if (toolOutline == null)
+        {
+            var outline = new GameObject("Cooking tool highlight");
+            outline.transform.SetParent(transform, false);
+            toolOutline = outline.AddComponent<LineRenderer>();
+            toolOutline.sharedMaterial = GetComponent<PotFilling>().GuideMaterial;
+            toolOutline.loop = true;
+            toolOutline.positionCount = 32;
+            toolOutline.widthMultiplier = 0.004f;
+            toolOutline.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            toolOutline.receiveShadows = false;
+        }
+        if (highlightedTool != tool)
+        {
+            highlightedTool = tool;
+            toolRenderers = tool.GetComponentsInChildren<Renderer>();
+        }
+        if (toolRenderers.Length == 0)
+        {
+            toolOutline.enabled = false;
+            return;
+        }
+
+        Bounds bounds = toolRenderers[0].bounds;
+        foreach (Renderer part in toolRenderers)
+            if (part.enabled && part.gameObject.activeInHierarchy)
+                bounds.Encapsulate(part.bounds);
+        Vector3 center = new Vector3(bounds.center.x, bounds.max.y + 0.006f, bounds.center.z);
+        for (int i = 0; i < toolOutline.positionCount; i++)
+        {
+            float angle = 2f * Mathf.PI * i / toolOutline.positionCount;
+            toolOutline.SetPosition(i, center + new Vector3(
+                (bounds.extents.x + 0.012f) * Mathf.Cos(angle), 0f,
+                (bounds.extents.z + 0.012f) * Mathf.Sin(angle)));
+        }
+        toolOutline.enabled = true;
+    }
+
+    private void CreateTipBubble(RectTransform parent, Color lavender, Color glass, Color ink)
+    {
+        tipBubble = (RectTransform)new GameObject("Technique tip", typeof(RectTransform), typeof(CanvasGroup)).transform;
+        Place(tipBubble, new Vector2(0f, 32f), Vector2.zero, parent);
+        tipOpacity = tipBubble.GetComponent<CanvasGroup>();
+        Image edge = Shape("Tip edge", new Vector2(0f, -64f), new Vector2(344f, 128f), lavender, tipBubble);
+        edge.material = overlayMaterial;
+        Image background = Shape("Tip bubble", new Vector2(0f, -64f), new Vector2(340f, 124f), glass, tipBubble);
+        background.material = overlayMaterial;
+        prepHeading = Label("Tip heading", "", new Vector2(0f, 39f), new Vector2(310f, 25f), 21,
+            ink, TextAnchor.MiddleLeft, background.rectTransform);
+        prepInstructions = Label("Tip instructions", "", new Vector2(0f, -14f), new Vector2(310f, 80f), 17,
+            ink, TextAnchor.UpperLeft, background.rectTransform);
+        prepHeading.material = prepInstructions.material = overlayMaterial;
+        tipBubble.gameObject.SetActive(false);
+    }
+
+    private void RenderTipBubble(TipRequest tip)
+    {
+        bool showBubble = tip.Fixture != null && tip.ShowBubble;
+        if (!showBubble)
+        {
+            tipBubble.gameObject.SetActive(false);
+            return;
+        }
+
+        if (prepHeading.text != tip.Heading)
+            prepHeading.text = tip.Heading;
+        if (prepInstructions.text != tip.Instructions)
+        {
+            prepInstructions.text = tip.Instructions;
             tipOpenedAt = Time.unscaledTime;
         }
         if (showBubble && !tipBubble.gameObject.activeSelf)
@@ -433,25 +569,25 @@ public sealed class RecipeCard : MonoBehaviour
             tipBubble.localScale = Vector3.one * (0.4f + 0.6f * spring);
             tipOpacity.alpha = Mathf.Clamp01(time / 0.17f);
         }
-        zestDemo.gameObject.SetActive(jumping);
-        zestDemo.anchoredPosition = new Vector2(0f, 56f - 18f * stroke);
-        zestDemo.localRotation = Quaternion.Euler(0f, 0f, tilt);
-        SetStatusVisible(prepTip, ref prepOverlay, true);
     }
 
     private Image CreateStatusPanel(string name, Canvas stationCanvas, out Text status, out Text value)
     {
-        var display = (RectTransform)stationCanvas.transform;
-        Image background = Shape(name, Vector2.zero, new Vector2(268, 54),
+        stationCanvas.gameObject.SetActive(false);
+        return CreateStatusPanel(name, (RectTransform)stationCanvas.transform, Vector2.zero, out status, out value);
+    }
+
+    private Image CreateStatusPanel(string name, RectTransform display, Vector2 position, out Text status, out Text value)
+    {
+        Image background = Shape(name, position, new Vector2(268, 54),
             new Color32(0, 0, 0, 206), display);
-        status = Label(name + " status", "", new Vector2(0, 13), new Vector2(254, 19), 14,
+        status = Label(name + " status", "", new Vector2(0, 13), new Vector2(254, 20), 16,
             SecondaryText, TextAnchor.MiddleCenter, background.rectTransform);
-        value = Label(name + " value", "", new Vector2(0, -9), new Vector2(254, 24), 20,
+        value = Label(name + " value", "", new Vector2(0, -9), new Vector2(254, 26), 22,
             TextColor, TextAnchor.MiddleCenter, background.rectTransform);
         background.material = overlayMaterial;
         status.material = overlayMaterial;
         value.material = overlayMaterial;
-        stationCanvas.gameObject.SetActive(false);
         return background;
     }
 
@@ -471,14 +607,18 @@ public sealed class RecipeCard : MonoBehaviour
             overlay.maxTextureSize = 512;
         }
 
-        if (overlay.Overlay != null)
+        KeepOverlayReadable(overlay);
+    }
+
+    private static void KeepOverlayReadable(OVROverlayCanvas overlay)
+    {
+        if (overlay != null && overlay.Overlay != null)
             overlay.Overlay.noDepthBufferTesting = true;
     }
 
     public void ShowWaterMeter(bool visible, bool filling, int milliliters, int capacity)
     {
-        visible &= isActiveAndEnabled;
-        SetStatusVisible(waterMeterCanvas, ref waterOverlay, visible);
+        waterRequested = visible;
         if (!visible)
             return;
 

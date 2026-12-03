@@ -47,7 +47,6 @@ public sealed class PastaFinishing
     private readonly LineRenderer stream;
     private readonly LineRenderer cupHalo;
     private readonly LineRenderer colanderHalo;
-    private readonly LineRenderer bowlHalo;
     private readonly Material liquidMaterial;
     private readonly List<Object> resources = new List<Object>();
     private readonly Vector3 lemonRest;
@@ -176,7 +175,6 @@ public sealed class PastaFinishing
         stream = Line("Pouring stream", liquidMaterial, 0.008f);
         cupHalo = Ring("Measuring cup highlight", cupRest, 0.058f, hint);
         colanderHalo = Ring("Colander highlight", colanderRest + Vector3.up * 0.045f, 0.116f, hint);
-        bowlHalo = Ring("Pasta bowl highlight", bowlRest, 0.133f, hint);
     }
 
     public void SetOutServingBowl()
@@ -194,8 +192,7 @@ public sealed class PastaFinishing
         time += Time.unscaledDeltaTime;
         stream.enabled = false;
         cupHalo.enabled = stage == Stage.SaveWater;
-        colanderHalo.enabled = stage == Stage.CarryToSink;
-        bowlHalo.enabled = stage == Stage.Toss && !tossing;
+        colanderHalo.enabled = false;
         switch (stage)
         {
             case Stage.WaitingForZest:
@@ -339,10 +336,12 @@ public sealed class PastaFinishing
         potWasHeld = held;
         if (!held)
         {
+            recipe.HighlightTool(pot);
             Tip(pot, "Drain the spaghetti", "Take the pot by its handles and carry it to the colander in the sink.");
             return;
         }
 
+        colanderHalo.enabled = !overColander;
         TechniqueTip(colanderRest, "Drain the spaghetti", overColander
             ? "Set the pot down by the colander."
             : "Bring the pot over the colander. Keep your face back from the steam.",
@@ -427,6 +426,8 @@ public sealed class PastaFinishing
 
     private void ShowToss()
     {
+        if (time < 0.63f)
+            recipe.HighlightTool(tongs);
         float approach = Ease(time, 0.63f, 0.48f);
         float fold = Mathf.Clamp01((time - 1.14f) / 1.25f);
         TechniqueTip(bowlRest, "Toss the spaghetti", TossTechnique,
@@ -460,6 +461,8 @@ public sealed class PastaFinishing
             }
         }
 
+        if (!reachingWithTongs && !tossing)
+            recipe.HighlightTool(tongs);
         float fold = tossing ? Mathf.Clamp01(time / 1.05f) : 0f;
         TechniqueTip(bowlRest, "Toss the spaghetti",
             "Lift a small bundle with the tongs and fold it over.", 1f,
@@ -515,6 +518,10 @@ public sealed class PastaFinishing
 
     private void FinishPasta()
     {
+        if (time < 0.42f)
+            recipe.HighlightTool(grater);
+        else if (time >= 3.17f && time < 3.36f)
+            recipe.HighlightTool(pepper);
         const float strokeStart = 0.9f;
         const float strokeTime = 0.95f;
         float strokeClock = Mathf.Max(0f, time - strokeStart);

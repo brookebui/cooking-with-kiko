@@ -86,7 +86,8 @@ public sealed class BoilStep : MonoBehaviour
 
     private void LateUpdate()
     {
-        bool potOnBurner = filling.IsFull && IsPotOnBurner();
+        bool potNearBurner = IsPotAtBurner();
+        bool potOnBurner = filling.IsFull && !filling.IsHeld && potNearBurner;
         bool readyForLemon = phase == Phase.Done ||
             (phase == Phase.CookingPasta && secondsLeft <= PastaSeconds - 32f);
         ingredients.Update(potOnBurner && phase == Phase.HeatingWater,
@@ -158,9 +159,9 @@ public sealed class BoilStep : MonoBehaviour
             AnimateBubbles(Mathf.Lerp(0.35f, 1f, warmup));
 
         pastaOutline.enabled = phase == Phase.AddPasta && potOnBurner && !pastaHeld;
-        burnerOutline.enabled = filling.IsFull && recipe.IsCookingSection && !potOnBurner && phase != Phase.Done;
+        burnerOutline.enabled = filling.IsFull && recipe.IsCookingSection && !potNearBurner && phase != Phase.Done;
         string status = GetTimerStatus(potOnBurner, pastaHeld);
-        recipe.ShowBoilTimer((recipe.IsCookingSection || phase == Phase.CookingPasta || phase == Phase.Done) && !finishing.HasReservedWater, status, Mathf.CeilToInt(secondsLeft));
+        recipe.ShowBoilTimer(filling.IsFull && !finishing.HasReservedWater, status, Mathf.CeilToInt(secondsLeft));
     }
 
     private string GetTimerStatus(bool potOnBurner, bool pastaHeld)
@@ -328,11 +329,11 @@ public sealed class BoilStep : MonoBehaviour
         Destroy(noodleMaterial);
     }
 
-    private bool IsPotOnBurner()
+    private bool IsPotAtBurner()
     {
         Vector3 offset = pot.position - burner.position;
         float floorDistanceSquared = offset.x * offset.x + offset.z * offset.z;
-        return !filling.IsHeld && floorDistanceSquared <= BurnerPlacementRadius * BurnerPlacementRadius &&
+        return floorDistanceSquared <= BurnerPlacementRadius * BurnerPlacementRadius &&
                Mathf.Abs(offset.y) <= 0.045f;
     }
 

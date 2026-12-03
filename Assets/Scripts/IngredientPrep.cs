@@ -88,6 +88,8 @@ public sealed class IngredientPrep
 
         if (saltAvailable && !IsSalted)
         {
+            if (!shaker.IsHeld)
+                recipe.HighlightTool(shaker.Root);
             recipe.ShowPrepTip(shaker.Root.parent, shaker.StandOffset + new Vector3(0.025f, 0.26f, -0.035f),
                 "Salt the water", shaker.IsHeld
                     ? "Tilt the shaker over the pot and give it a few shakes."
@@ -104,6 +106,7 @@ public sealed class IngredientPrep
         }
         else if (zestAvailable)
         {
+            recipe.HighlightTool(lemon);
             recipe.ShowPrepTip(grater, new Vector3(-0.03f, 0.29f, 0f),
                 "Zest the lemon", "Watch how to zest a lemon.");
         }
