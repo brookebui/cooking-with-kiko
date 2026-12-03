@@ -63,6 +63,7 @@ public sealed class BoilStep : MonoBehaviour
     private float pourElapsed;
 
     public Transform Burner => burner;
+    public Transform MeasuringCup => lemon.parent.Find("Measuring Cup");
     public IngredientPrep Ingredients => ingredients;
 
     private void Awake()
@@ -91,6 +92,9 @@ public sealed class BoilStep : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (recipe.IsOpening)
+            return;
+
         bool potNearBurner = IsPotAtBurner();
         bool potOnBurner = filling.IsFull && !filling.IsHeld && potNearBurner;
         bool readyForLemon = phase == Phase.Done ||

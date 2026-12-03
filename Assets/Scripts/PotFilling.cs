@@ -42,6 +42,7 @@ public sealed class PotFilling : MonoBehaviour
     private LineRenderer stream;
 
     public Material GuideMaterial => guideMaterial;
+    public Transform Pot => pot;
     public Transform FaucetOutlet => faucetOutlet;
     public bool IsGripHeld => leftGrip?.Active == true || rightGrip?.Active == true;
     private ControllerGrip leftGrip;
@@ -75,6 +76,15 @@ public sealed class PotFilling : MonoBehaviour
         stream = CreateLine("Water stream", faucetOutlet, new Vector3[2], false, 0.012f);
         stream.useWorldSpace = true;
         stream.enabled = false;
+        potOutline.enabled = false;
+        sinkOutline.enabled = false;
+    }
+
+    public bool ShowOpeningTarget(Transform target)
+    {
+        potOutline.enabled = target == pot;
+        sinkOutline.enabled = target == faucetOutlet;
+        return potOutline.enabled || sinkOutline.enabled;
     }
 
     private void Start()
@@ -108,6 +118,9 @@ public sealed class PotFilling : MonoBehaviour
 
     private void LateUpdate()
     {
+        if (recipe.IsOpening)
+            return;
+
         bool held = IsHeld;
 
         Vector3 outlet = faucetOutlet.position - Vector3.up * (faucetOutlet.lossyScale.y * 0.5f);
@@ -163,6 +176,9 @@ public sealed class PotFilling : MonoBehaviour
         interactor.InjectAllGrabInteractor(selector, controllerBody);
         interactor.SetComputeCandidateOverride(() =>
         {
+            if (recipe.IsOpening)
+                return null;
+
             IngredientPrep ingredients = boiling?.Ingredients;
             if (ingredients != null && ingredients.IsSaltingStep)
             {

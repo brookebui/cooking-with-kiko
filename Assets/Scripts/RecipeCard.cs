@@ -13,12 +13,12 @@ public sealed class RecipeCard : MonoBehaviour
     {
         ("Fill the pot", "Fill the pot with 500 mL of water."),
         ("Boil the water", "Set the pot on the stove. Salt the water and bring it to a rolling boil."),
-        ("Add the spaghetti", "Add 200 g spaghetti to the boiling water."),
+        ("Add the spaghetti", "Add " + KitchenOpening.SpaghettiAmount + " to the boiling water."),
         ("Cook the spaghetti", "Cook until the spaghetti is tender with a firm bite."),
         ("Prep the lemon", "Zest and juice 1 lemon."),
         ("Save pasta water", "Scoop out a little cooking water before draining the spaghetti."),
-        ("Toss the spaghetti", "Toss with 1 tbsp olive oil, the lemon zest and juice, and a splash of pasta water."),
-        ("Finish and serve", "Finish with 40 g grated parmesan and black pepper.")
+        ("Toss the spaghetti", "Toss with " + KitchenOpening.OliveOilAmount + ", the lemon zest and juice, and a splash of pasta water."),
+        ("Finish and serve", "Finish with " + KitchenOpening.ParmesanAmount + ", grated, and black pepper.")
     };
 
     private static readonly Color TextColor = Color.white;
@@ -34,6 +34,8 @@ public sealed class RecipeCard : MonoBehaviour
     [SerializeField] private Vector3 viewOffset = new Vector3(0f, 0.34f, 0.58f);
 
     private Canvas canvas;
+    private KitchenOpening opening;
+    private OVROverlayCanvas openingOverlay;
     private RectTransform panel;
     private Font font;
     private Material overlayMaterial;
@@ -58,7 +60,8 @@ public sealed class RecipeCard : MonoBehaviour
     private int flipTarget = -1;
     private float flipElapsed;
 
-    public bool IsFillStep => step == 0;
+    public bool IsOpening => opening != null && opening.IsActive;
+    public bool IsFillStep => !IsOpening && step == 0;
     public bool IsCookingSection => step >= 1 && step <= 3;
     private bool pastaReady;
     private bool served;
@@ -156,7 +159,7 @@ public sealed class RecipeCard : MonoBehaviour
         Shape("Card edge", new Vector2(0, 5), new Vector2(320, 174), new Color32(255, 255, 255, 232)).fillCenter = false;
         Shape("Active card", new Vector2(0, 5), new Vector2(317, 171), glass);
 
-        Label("Recipe", "LEMON SPAGHETTI", new Vector2(-61, 63), new Vector2(158, 23), 16, ink, TextAnchor.MiddleLeft);
+        Label("Recipe", KitchenOpening.LemonTitle.ToUpperInvariant(), new Vector2(-61, 63), new Vector2(158, 23), 16, ink, TextAnchor.MiddleLeft);
         progress = Label("Step number", "", new Vector2(94, 63), new Vector2(96, 23), 16, ink, TextAnchor.MiddleRight);
         title = Label("Step title", "", new Vector2(0, 27), new Vector2(286, 42), 31, ink, TextAnchor.MiddleLeft);
         detail = Label("Instructions", "", new Vector2(0, -33), new Vector2(286, 88), 20, ink, TextAnchor.UpperLeft);
@@ -183,6 +186,11 @@ public sealed class RecipeCard : MonoBehaviour
         boilTimer = CreateStatusPanel("Boil timer", boilTimerCanvas, out boilStatus, out boilTime);
         pointer = Shape("Controller pointer", Vector2.zero, new Vector2(9, 9), TextColor);
         pointer.enabled = false;
+        var filling = GetComponent<PotFilling>();
+        var boil = GetComponent<BoilStep>();
+        opening = new KitchenOpening(transform, font, roundedSprite, overlayMaterial,
+            new[] { filling.Pot, filling.FaucetOutlet, boil.Burner, boil.MeasuringCup });
+        canvas.gameObject.SetActive(false);
         ShowStep();
     }
 
@@ -196,6 +204,8 @@ public sealed class RecipeCard : MonoBehaviour
         tipFixture = null;
         if (canvas != null)
             canvas.gameObject.SetActive(false);
+        if (opening != null)
+            opening.Display.gameObject.SetActive(false);
         if (waterMeterCanvas != null)
             waterMeterCanvas.gameObject.SetActive(false);
         if (boilTimerCanvas != null)
@@ -234,14 +244,37 @@ public sealed class RecipeCard : MonoBehaviour
             panel.localScale = Vector3.one * scale;
             canvas.worldCamera = view;
             canvas.enabled = true;
+            opening.AttachTo(view);
         }
-
-        if (!canvas.gameObject.activeSelf)
-            canvas.gameObject.SetActive(true);
 
         if (sceneCameras == null && OVRManager.isHmdPresent)
             HideOverlaySourcesFromSceneCameras();
 
+        UnityEngine.XR.InputDevice controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
+        bool tracked = controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool isTracked) && isTracked;
+        bool trigger = tracked && (controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool pressed)
+            ? pressed : OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch));
+        Transform aim = tracked && rig != null ? rig.rightControllerAnchor : null;
+
+        if (IsOpening)
+        {
+            if (!opening.Display.gameObject.activeSelf)
+                opening.Display.gameObject.SetActive(true);
+            if (openingOverlay == null && sceneCameras != null)
+                openingOverlay = CreateOverlay(opening.Display, 2048);
+            KeepOverlayReadable(openingOverlay);
+            opening.UpdateInput(view, rig);
+            if (!IsOpening)
+            {
+                GetComponent<PotFilling>().ShowOpeningTarget(null);
+                opening.Display.gameObject.SetActive(false);
+            }
+            wasTriggerHeld = trigger;
+            return;
+        }
+
+        if (!canvas.gameObject.activeSelf)
+            canvas.gameObject.SetActive(true);
         if (xrOverlay == null && sceneCameras != null)
             xrOverlay = CreateOverlay(canvas, 2048);
 
@@ -264,13 +297,8 @@ public sealed class RecipeCard : MonoBehaviour
             advance = nextHit && mouse.leftButton.wasPressedThisFrame;
         }
 
-        UnityEngine.XR.InputDevice controller = InputDevices.GetDeviceAtXRNode(XRNode.RightHand);
-        bool tracked = controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.isTracked, out bool isTracked) && isTracked;
-        bool trigger = tracked && (controller.TryGetFeatureValue(UnityEngine.XR.CommonUsages.triggerButton, out bool pressed)
-            ? pressed : OVRInput.Get(OVRInput.Button.PrimaryIndexTrigger, OVRInput.Controller.RTouch));
-        Transform aim = rig != null ? rig.rightControllerAnchor : null;
         pointer.enabled = false;
-        if (tracked && aim != null && HitCard(new Ray(aim.position, aim.forward), out Vector2 controllerPoint))
+        if (aim != null && HitCard(new Ray(aim.position, aim.forward), out Vector2 controllerPoint))
         {
             bool previousAimed = previous.rectTransform.rect.Contains(controllerPoint - previous.rectTransform.anchoredPosition);
             bool nextAimed = next.rectTransform.rect.Contains(controllerPoint - next.rectTransform.anchoredPosition);
@@ -311,7 +339,17 @@ public sealed class RecipeCard : MonoBehaviour
     {
         // Apply queued station changes before Meta captures the canvas textures in Update.
         if (view != null)
+        {
+            if (IsOpening)
+            {
+                Transform target = opening.ToolTarget;
+                requestedTool = GetComponent<PotFilling>().ShowOpeningTarget(target) ? null : target;
+                UpdateToolHighlight();
+                return;
+            }
+
             UpdateStationDisplays();
+        }
 
         if (flipTarget < 0)
             return;
@@ -858,6 +896,8 @@ public sealed class RecipeCard : MonoBehaviour
     {
         if (canvas != null)
             Destroy(canvas.gameObject);
+        if (opening != null && opening.Display != null)
+            Destroy(opening.Display.gameObject);
         if (waterMeter != null)
             Destroy(waterMeter.gameObject);
         if (boilTimer != null)
