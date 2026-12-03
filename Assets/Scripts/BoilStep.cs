@@ -35,6 +35,8 @@ public sealed class BoilStep : MonoBehaviour
     private bool preparingLemon;
     public bool ReservesFinishingGrip => finishing != null && finishing.ReservesGrip;
     private LineRenderer burnerOutline;
+    private LineRenderer pastaPourOutline;
+    private bool simulatorPastaCarry;
     private Renderer knobRenderer;
     private Renderer burnerRenderer;
     private MaterialPropertyBlock heatTint;
@@ -80,7 +82,9 @@ public sealed class BoilStep : MonoBehaviour
         burnerRenderer = burner.GetComponent<Renderer>();
         heatTint = new MaterialPropertyBlock();
         heatTint.SetColor(BaseColor, new Color(0.92f, 0.28f, 0.08f));
-        CreateBurnerOutline();
+        burnerOutline = CreatePlacementOutline("Blue burner outline", burner.parent,
+            burner.localPosition + Vector3.up * 0.008f, 0.151f);
+        pastaPourOutline = CreatePlacementOutline("Pasta pour target", pot, Vector3.up * 0.15f, 0.137f);
         CreateBubbles();
     }
 
@@ -103,6 +107,7 @@ public sealed class BoilStep : MonoBehaviour
 
         bool pastaHeld = pastaGrabbable.SelectingPointsCount > 0;
         bool pastaReleased = pastaWasHeld && !pastaHeld;
+        bool boxOverPot = phase == Phase.AddPasta && potOnBurner && IsBoxOverPot();
         pastaWasHeld = pastaHeld;
         switch (phase)
         {
@@ -116,7 +121,7 @@ public sealed class BoilStep : MonoBehaviour
                 }
                 break;
             case Phase.AddPasta when pastaReleased:
-                if (heatOn && IsReleasedOverPot())
+                if (heatOn && boxOverPot)
                 {
                     phase = Phase.Pouring;
                     pourElapsed = 0f;
@@ -160,11 +165,12 @@ public sealed class BoilStep : MonoBehaviour
 
         pastaOutline.enabled = phase == Phase.AddPasta && potOnBurner && !pastaHeld;
         burnerOutline.enabled = filling.IsFull && !potNearBurner && phase == Phase.HeatingWater;
-        string status = GetTimerStatus(potOnBurner, pastaHeld);
-        recipe.ShowBoilTimer(filling.IsFull && !finishing.HasReservedWater, status, Mathf.CeilToInt(secondsLeft));
+        pastaPourOutline.enabled = boxOverPot && pastaHeld;
+        string status = GetTimerStatus(potOnBurner, pastaHeld, boxOverPot);
+        recipe.ShowBoilTimer(filling.IsFull && phase != Phase.Done, status, Mathf.CeilToInt(secondsLeft));
     }
 
-    private string GetTimerStatus(bool potOnBurner, bool pastaHeld)
+    private string GetTimerStatus(bool potOnBurner, bool pastaHeld, bool boxOverPot)
     {
         if (phase == Phase.Done)
             return "PASTA READY";
@@ -177,7 +183,9 @@ public sealed class BoilStep : MonoBehaviour
         switch (phase)
         {
             case Phase.AddPasta:
-                return pastaHeld ? "POUR IN THE SPAGHETTI" : "WATER BOILING · ADD SPAGHETTI";
+                if (pastaHeld)
+                    return boxOverPot ? "POUR IN THE SPAGHETTI" : "HOLD SPAGHETTI OVER POT";
+                return "WATER BOILING · ADD SPAGHETTI";
             case Phase.Pouring:
                 return "ADDING PASTA";
             case Phase.CookingPasta:
@@ -205,7 +213,8 @@ public sealed class BoilStep : MonoBehaviour
         pastaInteractable.MaxSelectingInteractors = 1;
         pastaInteractable.UseClosestPointAsGrabSource = true;
 #if UNITY_EDITOR
-        if (OpenXRRuntime.name == "Meta XR Simulator")
+        simulatorPastaCarry = OpenXRRuntime.name == "Meta XR Simulator";
+        if (simulatorPastaCarry)
         {
             pastaInteractable.UseClosestPointAsGrabSource = false;
             pastaInteractable.InjectOptionalGrabSource(pastaBox);
@@ -227,10 +236,12 @@ public sealed class BoilStep : MonoBehaviour
             ? pastaInteractable : null;
     }
 
-    private bool IsReleasedOverPot()
+    private bool IsBoxOverPot()
     {
         Vector3 offset = pot.InverseTransformPoint(pastaBox.position);
-        return offset.x * offset.x + offset.z * offset.z <= 0.115f * 0.115f &&
+        // Keyboard movement carries the box at a fixed depth and height.
+        float radius = simulatorPastaCarry ? 0.21f : 0.115f;
+        return offset.x * offset.x + offset.z * offset.z <= radius * radius &&
                offset.y >= 0.145f && offset.y <= 0.50f;
     }
 
@@ -345,24 +356,24 @@ public sealed class BoilStep : MonoBehaviour
         burnerRenderer.SetPropertyBlock(enabled ? heatTint : null);
     }
 
-    private void CreateBurnerOutline()
+    private LineRenderer CreatePlacementOutline(string label, Transform parent, Vector3 offset, float radius)
     {
-        var outline = new GameObject("Blue burner outline", typeof(LineRenderer));
-        outline.transform.SetParent(burner.parent, false);
-        outline.transform.localPosition = burner.localPosition + Vector3.up * 0.008f;
-        burnerOutline = outline.GetComponent<LineRenderer>();
-        burnerOutline.useWorldSpace = false;
-        burnerOutline.loop = true;
-        burnerOutline.widthMultiplier = 0.009f;
-        burnerOutline.sharedMaterial = guideMaterial;
-        burnerOutline.shadowCastingMode = ShadowCastingMode.Off;
-        burnerOutline.positionCount = 48;
-        for (int i = 0; i < burnerOutline.positionCount; i++)
+        var outline = new GameObject(label, typeof(LineRenderer)).GetComponent<LineRenderer>();
+        outline.transform.SetParent(parent, false);
+        outline.transform.localPosition = offset;
+        outline.useWorldSpace = false;
+        outline.loop = true;
+        outline.widthMultiplier = 0.009f;
+        outline.sharedMaterial = guideMaterial;
+        outline.shadowCastingMode = ShadowCastingMode.Off;
+        outline.positionCount = 48;
+        for (int i = 0; i < outline.positionCount; i++)
         {
-            float angle = 2f * Mathf.PI * i / burnerOutline.positionCount;
-            burnerOutline.SetPosition(i, new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * 0.151f);
+            float angle = 2f * Mathf.PI * i / outline.positionCount;
+            outline.SetPosition(i, new Vector3(Mathf.Cos(angle), 0f, Mathf.Sin(angle)) * radius);
         }
-        burnerOutline.enabled = false;
+        outline.enabled = false;
+        return outline;
     }
 
     private void CreateBubbles()

@@ -69,7 +69,6 @@ public sealed class PastaFinishing
     private Stage stage;
 
     public bool ReservesGrip => stage >= Stage.Juice && stage < Stage.Served && stage != Stage.CarryToSink;
-    public bool HasReservedWater => stage >= Stage.CarryToSink;
 
     public PastaFinishing(RecipeCard recipe, Transform lemon, Transform grater, Transform pot, Transform water, Transform noodles, PotFilling filling)
     {

@@ -6,7 +6,7 @@ using UnityEngine.XR;
 using UnityEngine.XR.OpenXR;
 #endif
 
-[DefaultExecutionOrder(100)]
+[DefaultExecutionOrder(-60)]
 public sealed class RecipeCard : MonoBehaviour
 {
     private static readonly (string Title, string Detail)[] Steps =
@@ -92,6 +92,9 @@ public sealed class RecipeCard : MonoBehaviour
     private bool waterRequested;
     private bool boilRequested;
     private bool tipWithinViewDepth;
+    private Transform tipFixture;
+    private Vector3 tipOffset;
+    private Vector3 tipWorldPosition;
     private TipRequest pendingTip;
     private Transform requestedTool;
     private Transform highlightedTool;
@@ -172,7 +175,7 @@ public sealed class RecipeCard : MonoBehaviour
         waterMeterCanvas = PrepareStationCanvas(waterMeterCanvas, "Water Meter Display",
             GetComponent<PotFilling>().FaucetOutlet, new Vector3(0f, 0.25f, 0.12f));
         boilTimerCanvas = PrepareStationCanvas(boilTimerCanvas, "Boil Timer Display",
-            GetComponent<BoilStep>().Burner, new Vector3(0f, 0.295f, 0f));
+            GetComponent<BoilStep>().Burner, new Vector3(0f, 0.21f, 0f));
         waterMeter = CreateStatusPanel("Water meter", waterMeterCanvas, out waterStatus, out waterAmount);
         boilTimer = CreateStatusPanel("Boil timer", boilTimerCanvas, out boilStatus, out boilTime);
         pointer = Shape("Controller pointer", Vector2.zero, new Vector2(9, 9), TextColor);
@@ -187,6 +190,7 @@ public sealed class RecipeCard : MonoBehaviour
         if (toolOutline != null)
             toolOutline.enabled = false;
         tipWithinViewDepth = false;
+        tipFixture = null;
         if (canvas != null)
             canvas.gameObject.SetActive(false);
         if (waterMeterCanvas != null)
@@ -239,7 +243,9 @@ public sealed class RecipeCard : MonoBehaviour
             xrOverlay = CreateOverlay(canvas, 2048);
 
         KeepOverlayReadable(xrOverlay);
-        UpdateStationDisplays();
+        KeepOverlayReadable(waterOverlay);
+        KeepOverlayReadable(boilOverlay);
+        KeepOverlayReadable(prepOverlay);
 
         bool previousHit = false;
         bool nextHit = false;
@@ -300,6 +306,10 @@ public sealed class RecipeCard : MonoBehaviour
 
     private void Update()
     {
+        // Apply queued station changes before Meta captures the canvas textures in Update.
+        if (view != null)
+            UpdateStationDisplays();
+
         if (flipTarget < 0)
             return;
 
@@ -435,14 +445,19 @@ public sealed class RecipeCard : MonoBehaviour
     private void RenderPrepTip(TipRequest tip)
     {
         Transform fixture = tip.Fixture;
+        if (fixture != tipFixture || tip.Offset != tipOffset)
+        {
+            tipFixture = fixture;
+            tipOffset = tip.Offset;
+            if (fixture != null)
+                tipWorldPosition = fixture.position + tip.Offset + Vector3.forward * 0.08f;
+            if (tipBubble != null)
+                tipBubble.gameObject.SetActive(false);
+        }
+
         float hop = tip.Hop;
-        float stroke = tip.Stroke;
-        Vector3 destination = fixture != null ? fixture.position + tip.Offset + Vector3.forward * 0.08f : Vector3.zero;
-        Vector3 target = view.WorldToViewportPoint(destination);
-        float inset = tipWithinViewDepth ? -0.02f : 0.08f;
-        tipWithinViewDepth = fixture != null && target.z > 0.24f &&
-            target.x > inset && target.x < 1f - inset && target.y > inset && target.y < 1f - inset;
-        bool jumping = tipWithinViewDepth && hop >= 0f;
+        float depth = Vector3.Dot(tipWorldPosition - view.transform.position, view.transform.forward);
+        tipWithinViewDepth = fixture != null && depth > (tipWithinViewDepth ? 0.20f : 0.30f);
         mascot.gameObject.SetActive(!tipWithinViewDepth);
         if (!tipWithinViewDepth)
         {
@@ -474,25 +489,18 @@ public sealed class RecipeCard : MonoBehaviour
             stationMascot.Initialize(overlayMaterial, font);
         }
 
-        prepTip.transform.SetPositionAndRotation(destination, StationAngle);
+        prepTip.transform.SetPositionAndRotation(tipWorldPosition, StationAngle);
         prepTip.transform.localScale = Vector3.one * TipScale;
-        Vector2 kikoPosition = new Vector2(-114f, 59f - 14f * stroke);
+        // Only the character moves. Never translate an active text overlay across the view.
+        float landingHop = hop >= 0f ? Mathf.Sin(Mathf.Clamp01(hop) * Mathf.PI) : 0f;
+        Vector2 kikoPosition = new Vector2(-114f, 59f + 24f * landingHop - 14f * tip.Stroke);
         zestDemo.localScale = Vector3.one * 0.62f;
-        if (jumping)
-        {
-            float progress = Mathf.SmoothStep(0f, 1f, hop);
-            Vector3 stationMascot = destination + StationAngle * ((Vector3)kikoPosition * TipScale);
-            Vector3 screen = view.WorldToViewportPoint(mascot.transform.position);
-            screen.z = Mathf.Max(0.4f, view.WorldToViewportPoint(stationMascot).z);
-            Vector3 start = view.ViewportToWorldPoint(screen);
-            Vector3 midpoint = Vector3.Lerp(start, stationMascot, progress) +
-                               Vector3.up * (0.14f * Mathf.Sin(progress * Mathf.PI));
-            prepTip.transform.position += midpoint - stationMascot;
-            zestDemo.localScale = Vector3.one * Mathf.Lerp(panel.localScale.x * screen.z / (viewOffset.z * TipScale), 0.62f, progress);
-        }
 
         RenderTipBubble(tip);
-        stationMascot.ShowCue(tip.Cue);
+        Vector3 toolPosition = requestedTool != null ? requestedTool.position : fixture.position + tip.Offset;
+        Vector3 toolInCanvas = prepTip.transform.InverseTransformPoint(toolPosition);
+        Vector2 gaze = (Vector2)toolInCanvas - kikoPosition;
+        stationMascot.ShowCue(tip.Cue, gaze);
         zestDemo.anchoredPosition = kikoPosition;
         zestDemo.localRotation = Quaternion.Euler(0f, 0f, tip.Tilt);
         SetStatusVisible(prepTip, ref prepOverlay, true);
@@ -587,7 +595,7 @@ public sealed class RecipeCard : MonoBehaviour
 
         (string label, Color color) = tip.Cue switch
         {
-            KikoCue.LookHere => ("↓ Look here", tipNavy),
+            KikoCue.LookHere => ($"✦ Step {step + 1}", tipNavy),
             KikoCue.Careful => ("! Careful", tipWarning),
             KikoCue.Unsure => ("? Check", tipQuestion),
             _ => ("✦ Tip", tipNavy)

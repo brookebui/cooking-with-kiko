@@ -16,6 +16,9 @@ public sealed class KikoCardMascot : MonoBehaviour
     private RectTransform body;
     private RectTransform hat;
     private Text glyph;
+    private RawImage lookArrow;
+    private Texture2D lookArrowTexture;
+    private Vector2 lookDirection = Vector2.right;
     private Texture2D openEye;
     private Texture2D happyEye;
     private float unit;
@@ -68,8 +71,10 @@ public sealed class KikoCardMascot : MonoBehaviour
             Enter(recipeState);
     }
 
-    public void ShowCue(KikoCue cue)
+    public void ShowCue(KikoCue cue, Vector2 targetDirection)
     {
+        if (cue == KikoCue.LookHere && targetDirection.sqrMagnitude > 0.001f)
+            lookDirection = targetDirection.normalized;
         string id = cue switch
         {
             KikoCue.LookHere => "lookAt",
@@ -106,14 +111,16 @@ public sealed class KikoCardMascot : MonoBehaviour
         float bob = Wave(loop?["bob"], "amp", elapsed);
         float sway = Wave(loop?["sway"], "deg", elapsed, 0.7f);
         float breathe = Wave(loop?["breathe"], "sy", elapsed);
-        body.anchoredPosition = new Vector2(Sample("body.x", 0f), -Sample("body.y", 0f) - bob) * Height;
-        body.localRotation = Quaternion.Euler(0f, 0f, Sample("body.rot", 0f) + sway);
+        bool looking = (string)state["id"] == "lookAt";
+        float facing = looking && lookDirection.x < 0f ? -1f : 1f;
+        body.anchoredPosition = new Vector2(Sample("body.x", 0f) * facing, -Sample("body.y", 0f) - bob) * Height;
+        body.localRotation = Quaternion.Euler(0f, 0f, Sample("body.rot", 0f) * facing + sway);
         body.localScale = new Vector3(Sample("body.sx", 1f) * (1f - breathe * 0.5f),
             Sample("body.sy", 1f) * (1f + breathe), 1f);
         JToken follow = data["defaults"]["hatFollowThrough"];
         hat.localPosition = new Vector3(hat.anchoredPosition.x, hatBaseY - Height *
             (Sample("hat.y", 0f) + Wave(loop?["bob"], "amp", elapsed - (float)follow["loopPhaseLagSeconds"]) - bob), 0f);
-        hat.localRotation = Quaternion.Euler(0f, 0f, Sample("hat.rot", 0f) +
+        hat.localRotation = Quaternion.Euler(0f, 0f, Sample("hat.rot", 0f) * facing +
             (float)follow["loopRotMultiplier"] * Wave(loop?["sway"], "deg", elapsed - (float)follow["loopRotLagSeconds"], 0.7f));
 
         JToken eyeSettings = state["eyes"];
@@ -132,7 +139,11 @@ public sealed class KikoCardMascot : MonoBehaviour
         {
             RawImage eye = eyes[i];
             eye.texture = eyeSet == "happy" ? happyEye : openEye;
-            eye.rectTransform.anchoredPosition = eyeCenters[i] + new Vector2((float)expression["offset"][0], -(float)expression["offset"][1]) * Height;
+            Vector2 offset = new Vector2((float)expression["offset"][0], -(float)expression["offset"][1]);
+            if (looking)
+                offset = new Vector2(Mathf.Abs(offset.x) * lookDirection.x * Sample("eyes.x", 0f),
+                    Mathf.Abs(offset.y) * lookDirection.y * Sample("eyes.y", 0f));
+            eye.rectTransform.anchoredPosition = eyeCenters[i] + offset * Height;
             float blinkTime = elapsed - blinkAt - i * (float)blink["eyeOffsetSeconds"];
             float blinkScale = !canBlink || blinkTime < 0f ? 1f :
                 blinkTime < close ? Mathf.Lerp(1f, 0.1f, blinkTime / close) :
@@ -143,9 +154,82 @@ public sealed class KikoCardMascot : MonoBehaviour
 
         string mark = (string)state["glyph"];
         string reaction = elapsed < ((float?)state["glyphAt"] ?? 0f) ? "" : mark == "check" ? "✓" : mark == "exclaim" ? "!" :
-            mark == "question" ? "?" : mark == "arrow" ? "↓" : "";
+            mark == "question" ? "?" : "";
         if (glyph.text != reaction)
             glyph.text = reaction;
+        UpdateLookArrow(looking && mark == "arrow", facing);
+    }
+
+    private void UpdateLookArrow(bool visible, float facing)
+    {
+        if (visible && lookArrow == null)
+        {
+            var host = new GameObject("Look here arrow", typeof(RectTransform), typeof(RawImage));
+            host.transform.SetParent(transform, false);
+            host.layer = gameObject.layer;
+            lookArrow = host.GetComponent<RawImage>();
+            lookArrow.material = glyph.material;
+            lookArrow.raycastTarget = false;
+            lookArrow.rectTransform.sizeDelta = new Vector2(43f, 30f);
+            lookArrowTexture = CreateLookArrowTexture();
+            lookArrow.texture = lookArrowTexture;
+        }
+        if (lookArrow == null)
+            return;
+        if (!visible)
+        {
+            lookArrow.enabled = false;
+            return;
+        }
+
+        JToken motion = data["glyphs"]["arrow"]["motion"];
+        float period = (float)motion["period"];
+        float alpha = Mathf.Clamp01(elapsed / 0.15f) * (1f - Mathf.Clamp01((elapsed - period * 2f) / 0.18f));
+        lookArrow.enabled = alpha > 0f;
+        if (!lookArrow.enabled)
+            return;
+
+        float nudge = (float)motion["amp"] * Height * (0.5f + 0.5f * Mathf.Sin(elapsed * 2f * Mathf.PI / period));
+        lookArrow.rectTransform.anchoredPosition = new Vector2(facing * (54f + nudge), 54f);
+        lookArrow.rectTransform.localScale = new Vector3(facing, 1f, 1f);
+        lookArrow.color = new Color(1f, 1f, 1f, alpha);
+    }
+
+    private static Texture2D CreateLookArrowTexture()
+    {
+        const int width = 86, height = 60;
+        var texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+        var pixels = new Color[width * height];
+        Vector2 tip = new Vector2(69f, 30f);
+        for (int y = 0; y < height; y++)
+        for (int x = 0; x < width; x++)
+        {
+            Vector2 pixel = new Vector2(x + 0.5f, y + 0.5f);
+            float distance = Mathf.Min(DistanceToStroke(pixel, new Vector2(15f, 30f), tip),
+                Mathf.Min(DistanceToStroke(pixel, new Vector2(54f, 45f), tip),
+                    DistanceToStroke(pixel, new Vector2(54f, 15f), tip)));
+            float core = Mathf.Clamp01(5.5f - distance);
+            float halo = Mathf.Max(0f, 1f - distance / 13f) * 0.64f;
+            Color color = Color.Lerp(new Color32(143, 155, 255, 255), Color.white, core);
+            color.a = Mathf.Max(core, halo);
+            pixels[y * width + x] = color;
+        }
+        texture.SetPixels(pixels);
+        texture.wrapMode = TextureWrapMode.Clamp;
+        texture.Apply(false, true);
+        return texture;
+    }
+
+    private static float DistanceToStroke(Vector2 point, Vector2 start, Vector2 end)
+    {
+        Vector2 stroke = end - start;
+        return Vector2.Distance(point, start + stroke * Mathf.Clamp01(Vector2.Dot(point - start, stroke) / stroke.sqrMagnitude));
+    }
+
+    private void OnDestroy()
+    {
+        if (lookArrowTexture != null)
+            Destroy(lookArrowTexture);
     }
 
     private float hatBaseY;
